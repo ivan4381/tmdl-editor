@@ -148,7 +148,7 @@ export function initOutput(app, root) {
       wrap.append(h('p', { class: 'muted', text: 'Tidak ada perbedaan. Output identik byte-per-byte dengan input.' }));
       return wrap;
     }
-    const diff = h('div', { class: 'diff', role: 'table', 'aria-label': 'Diff' });
+    const diff = h('div', { class: 'diff', role: 'region', 'aria-label': 'Diff' });
     for (const hk of hunks.slice(0, MAX_HUNKS)) {
       const block = h('div', { class: 'hunk' });
       let ops = hk.ops;

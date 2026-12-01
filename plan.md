@@ -387,6 +387,12 @@ Validator tidak sekadar menghapus semua baris `///`, karena komentar DAX `///` d
 - Opsi `refTablesOk` (parser + `buildItems`): `ref table X` di `model.tmdl` PBIP di samping `table X` tidak dihitung
   duplikat dan tidak memunculkan peringatan. Perilaku script tetap seperti semula bila opsi tidak dipakai.
 - `defaultModel` tidak pernah memilih model Opus (juga di editor mandiri).
+- **Skin SIDIK** (`styles.css`, bagian akhir): host memberi `themeName()` (`dark`|`standard`|`blueprint`) dan `fontCss()`
+  (aturan `@font-face` data URL; CSP editor kini `font-src data:`). Token SIDIK disalin per tema sebagai `--s-*`, lalu
+  token editor dipetakan ke sana; komponen (header, tab langkah, tombol, input, seg, sidebar, chip tipe, toast, dialog)
+  meniru gaya SIDIK. Komentar M tetap hijau (warna `ok` tiap tema). Penyesuaian kontras kecil: teks accent/hijau di
+  Standard memakai campuran 82% dengan warna teks; latar chip tipe di Dark 14%. Editor mandiri tidak berubah (tanpa `data-skin`).
+- Sidebar tabel/query kini `role="navigation"` + `aria-current` (sebelumnya listbox berisi tombol grup, ditandai axe).
 - Clipboard di `file://`: iframe butuh `allow="clipboard-write *"` (tanpa wildcard diblokir permissions policy).
 
 ---

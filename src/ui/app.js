@@ -289,9 +289,24 @@ function loadFromHost(force = false) {
   return true;
 }
 
+let hostFonts = false;
+/** SIDIK skin: the host's exact theme (dark | standard | blueprint) and its fonts; older hosts give light/dark only. */
 function applyHostTheme() {
+  const root = document.documentElement;
   try {
-    document.documentElement.dataset.theme = host.theme() === 'dark' ? 'dark' : 'light';
+    const name = typeof host.themeName === 'function' ? host.themeName() : '';
+    if (['dark', 'standard', 'blueprint'].includes(name)) {
+      root.dataset.skin = 'sidik';
+      root.dataset.theme = name;
+      if (!hostFonts && typeof host.fontCss === 'function') {
+        hostFonts = true;
+        const css = host.fontCss();
+        if (css) document.head.append(h('style', { id: 'host-fonts', text: css }));
+      }
+    } else {
+      delete root.dataset.skin;
+      root.dataset.theme = host.theme() === 'dark' ? 'dark' : 'light';
+    }
   } catch {
     /* host without theme */
   }

@@ -77,7 +77,7 @@ export function initMPanel(app, root) {
     rview: new Map(),
   };
 
-  const sideList = h('div', { class: 'side-list', role: 'listbox', 'aria-label': 'Query' });
+  const sideList = h('div', { class: 'side-list', role: 'navigation', 'aria-label': 'Query' });
   const filterSel = /** @type {HTMLSelectElement} */ (h('select', { 'aria-label': 'Filter query', id: 'mq-filter' },
     h('option', { value: 'all', text: 'Semua query' }),
     h('option', { value: 'todo', text: 'Belum lengkap' })));
@@ -148,7 +148,7 @@ export function initMPanel(app, root) {
         const c = classOf(q);
         const notLoaded = !c.loaded && !c.role;
         const el = h('button', {
-          type: 'button', class: 'side-item' + (notLoaded ? ' not-loaded' : ''), role: 'option', dataset: { query: q.key },
+          type: 'button', class: 'side-item' + (notLoaded ? ' not-loaded' : ''), dataset: { query: q.key },
           title: label(q) + (notLoaded ? ' · tidak dimuat ke model' : ''),
         },
           h('span', { class: 'side-name' }, label(q),
@@ -188,7 +188,7 @@ export function initMPanel(app, root) {
   function markActive() {
     for (const [k, el] of ui.sideItems) {
       el.classList.toggle('active', k === ui.current);
-      el.setAttribute('aria-selected', String(k === ui.current));
+      if (k === ui.current) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
     }
   }
 

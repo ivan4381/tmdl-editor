@@ -26,6 +26,8 @@
  * @property {() => HostAi} getAi
  * @property {() => void} openAiSettings
  * @property {() => ('light'|'dark')} theme
+ * @property {(() => ('dark'|'standard'|'blueprint'))=} themeName  exact host theme (SIDIK skin)
+ * @property {(() => string)=} fontCss   @font-face rules of the host fonts (data: URLs)
  * @property {() => void} close
  */
 

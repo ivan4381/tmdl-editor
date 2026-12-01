@@ -117,7 +117,7 @@ menjalankannya di `<iframe srcdoc>`. Editor mendeteksi host lewat `window.parent
 - **AI**: tidak ada kolom API key. Key Gemini/Claude/Copilotku dibaca langsung dari Ask AI SIDIK setiap kali dipakai.
   **⚙ AI** menjadi *Opsi AI editor*: model khusus editor (default Flash-Lite, lalu Haiku; Opus tidak pernah dipilih
   otomatis), bahasa, konteks bisnis, sensor M, dan persetujuan.
-- **Tema** mengikuti SIDIK (`dark`/`blueprint` → gelap, `standard` → terang) lewat `data-theme`.
+- **Tema persis SIDIK** (skin `data-skin="sidik"`): ketiga tema SIDIK (**Dark**, **Standard** Pertamina, **Blueprint**) dengan nilai warna yang sama, font yang sama (Bricolage Grotesque, Manrope, JetBrains Mono, diberikan host), panel kaca, header biru Pertamina dengan garis brand (Standard), dan kotak bergaris tanpa sudut membulat (Blueprint). Ganti tema di SIDIK langsung berlaku di editor. Kontras WCAG AA diperiksa ulang dengan axe-core (0 pelanggaran di ketiga tema).
 - **Jalan pintas** dari SIDIK: `✎ Edit` di panel Details membuka objek itu (tabel/kolom/measure di grid, query di mode
   Power Query); *Fill in Edit Descriptions* di Checks membuka "Semua yang kosong". Tombol **✕ Tutup** atau `Esc` kembali ke SIDIK.
 

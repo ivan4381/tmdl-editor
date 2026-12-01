@@ -42,7 +42,7 @@ export function initGrid(app, root) {
   };
 
   // ---------- skeleton ----------
-  const sideList = h('div', { class: 'side-list', role: 'listbox', 'aria-label': 'Tabel' });
+  const sideList = h('div', { class: 'side-list', role: 'navigation', 'aria-label': 'Tabel' });
   const sortSel = /** @type {HTMLSelectElement} */ (h('select', { 'aria-label': 'Urutkan tabel' },
     h('option', { value: 'name', text: 'Urut: nama' }),
     h('option', { value: 'empty', text: 'Urut: paling banyak kosong' })));
@@ -173,7 +173,7 @@ export function initGrid(app, root) {
     if (scroller) scroller.scrollTop = keepTop;
 
     function appendTable(t, container) {
-      const el = h('button', { type: 'button', class: 'side-item', role: 'option', dataset: { table: t.key }, title: t.name },
+      const el = h('button', { type: 'button', class: 'side-item', dataset: { table: t.key }, title: t.name },
         h('span', { class: 'side-name' }, t.name, t.editable ? null : h('span', { class: 'tag tiny', text: 'ref' })),
         h('span', { class: 'side-count' }),
         h('span', { class: 'side-bar' }, h('span')));
@@ -215,7 +215,7 @@ export function initGrid(app, root) {
     for (const [k, el] of ui.sideItems) {
       const on = !searching && ui.view.kind === 'table' && ui.view.table === k;
       el.classList.toggle('active', on);
-      el.setAttribute('aria-selected', String(on));
+      if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
     }
   }
 

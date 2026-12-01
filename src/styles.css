@@ -31,7 +31,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme]) {
     --bg: #0f1218;
     --surface: #171b23;
     --surface-2: #1e232d;
@@ -432,3 +432,228 @@ pre.expr .m-comment { opacity: 1; }
 .host-keys { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .host-keys li.ok { color: var(--ok); }
 .host-keys li.none { color: var(--muted); }
+
+/* =====================================================================
+   SIDIK skin: the editor embedded in SIDIK takes SIDIK's three themes exactly
+   (data-skin="sidik" + data-theme = dark | standard | blueprint, set from the host).
+   Token values are copied from dama-tmdl-explorer.html (theme blocks + "TMDL Explorer
+   additions"); fonts come from the host (Bricolage Grotesque, Manrope, JetBrains Mono).
+   ===================================================================== */
+:root[data-skin="sidik"] {
+  --font-display: "Bricolage Grotesque", "Manrope", system-ui, sans-serif;
+  --font-body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  --r-lg: 20px; --r-md: 14px; --r-sm: 10px;
+  --blur: blur(18px) saturate(150%);
+}
+:root[data-skin="sidik"][data-theme="standard"] {
+  color-scheme: light;
+  --s-bg: #dde5f0; --s-bg-solid: #f6f8fa; --s-fg: #101410; --s-muted: #4a5260; --s-faint: #5f6773;
+  --s-glass: rgba(255, 255, 255, .86); --s-glass-hi: rgba(255, 255, 255, .97); --s-glass-lo: rgba(60, 109, 178, .06); --s-stroke: rgba(255, 255, 255, .90);
+  --s-line: rgba(16, 20, 16, .11); --s-line-strong: rgba(16, 20, 16, .22);
+  --s-shadow: 0 12px 32px -14px rgba(16, 20, 16, .28); --s-shadow-sm: 0 4px 14px -6px rgba(16, 20, 16, .20);
+  --s-accent: #3c6db2; --s-accent-ink: #ffffff; --s-accent-soft: rgba(60, 109, 178, .13);
+  --s-orb-1: rgba(60, 109, 178, .38); --s-orb-2: rgba(60, 109, 178, .16); --s-orb-3: rgba(173, 197, 45, .30); --s-orb-4: rgba(60, 109, 178, .22);
+  --s-warn: #ba313b; --s-warn-soft: rgba(186, 49, 59, .12); --s-ok: #3f7a1e;
+  --s-k-tbl: #2a4f86; --s-k-col: #4f5d12; --s-k-meas: #3a3f48; --s-k-source: #7f5200;
+  --s-code-bg: rgba(255, 255, 255, .62); --s-on-status: #ffffff;
+}
+:root[data-skin="sidik"][data-theme="dark"] {
+  color-scheme: dark;
+  --s-bg: #071115; --s-bg-solid: #0d1b20; --s-fg: #e2edef; --s-muted: #9ab0b6; --s-faint: #6f858b;
+  --s-glass: rgba(20, 36, 42, .52); --s-glass-hi: rgba(30, 50, 58, .78); --s-glass-lo: rgba(20, 36, 42, .30); --s-stroke: rgba(255, 255, 255, .09);
+  --s-line: rgba(220, 240, 245, .09); --s-line-strong: rgba(220, 240, 245, .20);
+  --s-shadow: 0 16px 38px -16px rgba(0, 0, 0, .65); --s-shadow-sm: 0 4px 16px -6px rgba(0, 0, 0, .55);
+  --s-accent: #3ccfc0; --s-accent-ink: #032520; --s-accent-soft: rgba(60, 207, 192, .15);
+  --s-orb-1: rgba(22, 150, 138, .36); --s-orb-2: rgba(200, 120, 30, .22); --s-orb-3: rgba(190, 70, 60, .18); --s-orb-4: rgba(50, 100, 190, .28);
+  --s-warn: #f2a45a; --s-warn-soft: rgba(240, 160, 80, .14); --s-ok: #5fd39a;
+  --s-k-tbl: #6daaf2; --s-k-col: #3ccfc0; --s-k-meas: #fcfce3; --s-k-source: #f0a83a;
+  --s-code-bg: rgba(10, 22, 27, .55); --s-on-status: #071115;
+}
+:root[data-skin="sidik"][data-theme="blueprint"] {
+  color-scheme: dark;
+  --s-bg: #0c2742; --s-bg-solid: #0f2e4f; --s-fg: #e8f1fb; --s-muted: #a9c1dc; --s-faint: #8eaccd;
+  --s-glass: #0f2e4f; --s-glass-hi: #163c63; --s-glass-lo: rgba(190, 220, 255, .05); --s-stroke: rgba(190, 220, 255, .45);
+  --s-line: rgba(190, 220, 255, .14); --s-line-strong: rgba(190, 220, 255, .30);
+  --s-shadow: none; --s-shadow-sm: none;
+  --s-accent: #ffd23f; --s-accent-ink: #0c2742; --s-accent-soft: rgba(255, 210, 63, .14);
+  --s-orb-1: transparent; --s-orb-2: transparent; --s-orb-3: transparent; --s-orb-4: transparent;
+  --s-warn: #ff7d6e; --s-warn-soft: rgba(255, 125, 110, .14); --s-ok: #6fe39b;
+  --s-k-tbl: #8ec5ff; --s-k-col: #7fe7d6; --s-k-meas: #f2f6fb; --s-k-source: #ffb36b;
+  --s-code-bg: #0a223b; --s-on-status: #0c2742;
+  --font-display: var(--font-mono);
+  --blur: none;
+}
+/* editor tokens → SIDIK tokens */
+:root[data-skin="sidik"][data-theme] {
+  --bg: var(--s-bg);
+  --surface: var(--s-glass-hi);
+  --surface-2: color-mix(in srgb, var(--s-accent) 5%, var(--s-bg-solid));
+  --border: var(--s-line);
+  --border-strong: var(--s-line-strong);
+  --text: var(--s-fg);
+  --muted: var(--s-muted);
+  --accent: var(--s-accent);
+  --accent-contrast: var(--s-accent-ink);
+  --accent-soft: var(--s-accent-soft);
+  --ok: var(--s-ok);
+  --ok-soft: color-mix(in srgb, var(--s-ok) 14%, transparent);
+  --warn: var(--s-warn);
+  --warn-soft: var(--s-warn-soft);
+  --error: var(--s-warn);
+  --error-soft: var(--s-warn-soft);
+  --changed: var(--s-k-source);
+  --add-bg: color-mix(in srgb, var(--s-ok) 15%, transparent);
+  --del-bg: color-mix(in srgb, var(--s-warn) 13%, transparent);
+  --t-table: var(--s-k-tbl);
+  --t-column: var(--s-k-col);
+  --t-measure: var(--s-k-meas);
+  --code-comment: var(--s-ok);
+  --on-status: var(--s-on-status);
+  --radius: var(--r-sm);
+  --shadow: var(--s-shadow-sm);
+  --mono: var(--font-mono);
+  --sans: var(--font-body);
+}
+
+/* page: SIDIK backdrop (aurora colour fields; blueprint: drafting grid) */
+:root[data-skin="sidik"] body { background: var(--s-bg); font-family: var(--font-body); line-height: 1.5; }
+:root[data-skin="sidik"] body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(circle at 12% 0%, var(--s-orb-1), transparent 42vmax),
+    radial-gradient(circle at 100% 8%, var(--s-orb-2), transparent 34vmax),
+    radial-gradient(circle at 78% 100%, var(--s-orb-3), transparent 36vmax),
+    radial-gradient(circle at 30% 100%, var(--s-orb-4), transparent 32vmax);
+}
+:root[data-skin="sidik"][data-theme="blueprint"] body::before {
+  background-image:
+    linear-gradient(rgba(190, 220, 255, .10) 1px, transparent 1px), linear-gradient(90deg, rgba(190, 220, 255, .10) 1px, transparent 1px),
+    linear-gradient(rgba(190, 220, 255, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(190, 220, 255, .045) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+:root[data-skin="sidik"] h1, :root[data-skin="sidik"] h2, :root[data-skin="sidik"] .brand-name { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
+:root[data-skin="sidik"] h3 { font-size: 11px; letter-spacing: .08em; font-weight: 700; }
+:root[data-skin="sidik"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+:root[data-skin="sidik"] ::selection { background: var(--s-accent); color: var(--s-accent-ink); }
+
+/* glass panels */
+:root[data-skin="sidik"] :is(.card, .sidebar, .grid-wrap, dialog, .topbar) {
+  background: var(--s-glass); border: 1px solid var(--s-stroke); box-shadow: var(--s-shadow);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+:root[data-skin="sidik"] :is(.card, .sidebar) { border-radius: var(--r-lg); }
+:root[data-skin="sidik"] .grid-wrap { border-radius: var(--r-md); }
+:root[data-skin="sidik"] dialog { border-radius: var(--r-lg); background: var(--s-glass-hi); }
+:root[data-skin="sidik"] dialog::backdrop { background: rgba(0, 0, 0, .35); }
+:root[data-skin="sidik"] .grid th { background: color-mix(in srgb, var(--s-accent) 4%, var(--s-bg-solid)); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 700; }
+:root[data-skin="sidik"] .row.t-table td { background: color-mix(in srgb, var(--t-table) 6%, transparent); }
+
+/* header: SIDIK topbar (floating glass bar) */
+:root[data-skin="sidik"] .topbar { margin: 14px clamp(16px, 2.2vw, 28px) 0; border-radius: var(--r-lg); padding: 10px 14px; top: 14px; }
+:root[data-skin="sidik"] main { padding-top: 14px; }
+:root[data-skin="sidik"] .brand { gap: 10px; font-size: 17px; }
+:root[data-skin="sidik"] .brand-mark { font-family: var(--font-mono); color: var(--accent); }
+/* step tabs = SIDIK .tabs / .tab */
+:root[data-skin="sidik"] .steps { padding: 3px; border-radius: 12px; background: var(--s-glass-lo); border: 1px solid var(--s-line); gap: 0; }
+:root[data-skin="sidik"] .step { border: 0; border-radius: 9px; padding: 6px 14px; font-weight: 600; font-size: 13px; color: var(--s-muted); }
+:root[data-skin="sidik"] .step:hover:not(:disabled) { background: transparent; color: var(--s-fg); }
+:root[data-skin="sidik"] .step.active { background: var(--s-glass-hi); color: var(--s-fg); box-shadow: var(--s-shadow-sm); border: 0; }
+:root[data-skin="sidik"] .progress-text { font-variant-numeric: tabular-nums; }
+/* Standard: the brand's solid header, deep Pertamina blue with white type, and the blue-green-red stripe below it */
+:root[data-skin="sidik"][data-theme="standard"] .topbar { --hdr: #1f4b8f; background: var(--hdr); border-color: transparent; color: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar::after {
+  content: ''; position: absolute; left: var(--r-lg); right: var(--r-lg); top: calc(100% + 5px); height: 4px; border-radius: 2px; pointer-events: none;
+  background: linear-gradient(90deg, #3c6db2 0 33.3%, #adc52d 33.3% 66.6%, #ba313b 66.6%);
+}
+:root[data-skin="sidik"][data-theme="standard"] main { padding-top: 22px; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .brand-mark { color: #fff; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .steps { background: rgba(255, 255, 255, .10); border-color: rgba(255, 255, 255, .35); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .step { color: rgba(255, 255, 255, .85); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .step:hover:not(:disabled) { color: #fff; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .step.active { background: #fff; color: var(--hdr); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .step:disabled { color: rgba(255, 255, 255, .6); opacity: 1; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .progress-text { color: rgba(255, 255, 255, .85); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .progress-bar { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .35); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .progress-bar span { background: #adc52d; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .btn.ghost { color: rgba(255, 255, 255, .85); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .btn.ghost:hover { color: #fff; background: rgba(255, 255, 255, .12); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar select { background: rgba(255, 255, 255, .10); border-color: rgba(255, 255, 255, .5); color: #fff; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar select option { color: var(--s-fg); background: var(--s-bg-solid); }
+:root[data-skin="sidik"][data-theme="standard"] .topbar > :focus-visible, :root[data-skin="sidik"][data-theme="standard"] .topbar :focus-visible { outline-color: #fff; }
+
+/* controls: SIDIK .btn / .select / .seg */
+:root[data-skin="sidik"] .btn {
+  gap: 8px; border: 1px solid var(--s-line-strong); background: var(--s-glass-hi); border-radius: 12px;
+  padding: 8px 14px; font-weight: 600; font-size: 13px; transition: background .15s, border-color .15s, transform .15s;
+}
+:root[data-skin="sidik"] .btn:hover:not(:disabled) { border-color: var(--s-accent); background: var(--s-glass-hi); }
+:root[data-skin="sidik"] .btn:active:not(:disabled) { transform: translateY(1px); }
+:root[data-skin="sidik"] .btn.primary { background: var(--s-accent); color: var(--s-accent-ink); border-color: transparent; }
+:root[data-skin="sidik"] .btn.primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--s-accent); border-color: transparent; }
+:root[data-skin="sidik"] .btn.ghost { background: transparent; border-color: transparent; color: var(--s-muted); padding: 6px 10px; }
+:root[data-skin="sidik"] .btn.ghost:hover:not(:disabled) { color: var(--s-fg); background: var(--s-glass-lo); border-color: transparent; }
+:root[data-skin="sidik"] .btn.small { padding: 5px 10px; font-size: 12.5px; border-radius: 10px; }
+:root[data-skin="sidik"] .link-btn { color: var(--s-accent); font-weight: 600; }
+:root[data-skin="sidik"] .icon-btn { border-radius: 8px; }
+:root[data-skin="sidik"] :is(select, input[type="text"], input[type="search"], input[type="password"], textarea.desc, .tpl, .input-text) {
+  border: 1px solid var(--s-line-strong); background: var(--s-glass-hi); border-radius: var(--r-sm);
+}
+:root[data-skin="sidik"] :is(select, input[type="text"], input[type="search"], input[type="password"]) { padding: 7px 10px; }
+:root[data-skin="sidik"] textarea.desc:focus { border-color: var(--s-accent); box-shadow: 0 0 0 3px var(--s-accent-soft); }
+:root[data-skin="sidik"] .row.is-empty textarea.desc:not(:focus) { background: var(--s-glass-lo); }
+:root[data-skin="sidik"] .row.is-changed textarea.desc { border-color: var(--changed); }
+:root[data-skin="sidik"] .seg { border: 1px solid var(--s-line-strong); border-radius: 10px; background: var(--s-glass-lo); }
+:root[data-skin="sidik"] .seg-btn { background: transparent; padding: 6px 10px; font-size: 12.5px; font-weight: 600; color: var(--s-muted); border-right: 1px solid var(--s-line); }
+:root[data-skin="sidik"] .seg-btn:hover:not(.active) { color: var(--s-fg); }
+:root[data-skin="sidik"] .seg-btn.active { background: var(--s-accent); color: var(--s-accent-ink); }
+:root[data-skin="sidik"] .mode-bar { border-radius: 12px; background: var(--s-glass-lo); border-color: var(--s-line); }
+:root[data-skin="sidik"] .mode-btn { border-radius: 9px; font-weight: 600; font-size: 13px; color: var(--s-muted); }
+:root[data-skin="sidik"] .mode-btn.active { background: var(--s-glass-hi); color: var(--s-fg); box-shadow: var(--s-shadow-sm); }
+:root[data-skin="sidik"] .subtab { font-weight: 600; }
+:root[data-skin="sidik"] code, :root[data-skin="sidik"] kbd { background: var(--s-code-bg); border-color: var(--s-line-strong); border-radius: 6px; }
+:root[data-skin="sidik"] :is(pre.rf-code, pre.code-full, .diff, .preview, .quote) { background: var(--s-code-bg); border-color: var(--s-line); border-radius: var(--r-sm); }
+:root[data-skin="sidik"] .dl .ln { background: color-mix(in srgb, var(--s-fg) 4%, transparent); }
+
+/* sidebar: SIDIK results list */
+:root[data-skin="sidik"] .side-item { border: 1px solid transparent; border-radius: 12px; }
+:root[data-skin="sidik"] .side-item:hover { background: var(--s-glass-lo); border-color: var(--s-line); }
+:root[data-skin="sidik"] .side-item.active { background: var(--s-glass-hi); border-color: var(--s-accent); }
+:root[data-skin="sidik"] .side-item.special { border-color: var(--s-line); }
+:root[data-skin="sidik"] .side-name { font-weight: 600; font-size: 13px; }
+:root[data-skin="sidik"] .side-group { color: var(--s-muted); background: transparent; letter-spacing: .08em; border-radius: 8px; padding: 6px 4px; }
+:root[data-skin="sidik"] .side-group:hover { color: var(--s-fg); filter: none; }
+:root[data-skin="sidik"] .side-group-count { color: var(--s-faint); }
+
+/* kind chips: SIDIK object-kind badges */
+:root[data-skin="sidik"] .type-badge {
+  border-radius: 9px; padding: 2px 8px; font: 700 11px/1.4 var(--font-body); text-transform: uppercase; letter-spacing: .02em;
+  color: var(--chip-fg); background: color-mix(in srgb, var(--chip-fg) 22%, var(--s-glass-hi)); border: 1px solid var(--chip-fg);
+}
+:root[data-skin="sidik"] .tag { border-radius: 999px; background: var(--s-accent-soft); border-color: transparent; color: color-mix(in srgb, var(--s-accent) 75%, var(--s-fg)); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 10.5px; }
+:root[data-skin="sidik"] .tag.warn { background: var(--s-warn-soft); color: var(--s-warn); }
+:root[data-skin="sidik"] .banner { border-radius: var(--r-sm); }
+:root[data-skin="sidik"] .banner.info { background: var(--s-accent-soft); border-color: transparent; }
+
+/* toast: SIDIK glass toast */
+:root[data-skin="sidik"] .toast {
+  background: var(--s-glass-hi); color: var(--s-fg); border: 1px solid var(--s-stroke); border-radius: 14px; font-weight: 600; font-size: 13px;
+  box-shadow: var(--s-shadow); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+:root[data-skin="sidik"] .toast[data-kind="error"] { background: var(--s-glass-hi); color: var(--s-warn); border-color: var(--s-warn); }
+:root[data-skin="sidik"] .toast[data-kind="ok"] { background: var(--s-glass-hi); color: var(--s-ok); border-color: var(--s-ok); }
+
+/* Blueprint: ruled boxes, square corners, no blur, no shadow; selected tabs underlined in signal yellow */
+:root[data-skin="sidik"][data-theme="blueprint"] *, :root[data-skin="sidik"][data-theme="blueprint"] ::before, :root[data-skin="sidik"][data-theme="blueprint"] ::after { border-radius: 0 !important; }
+:root[data-skin="sidik"][data-theme="blueprint"] :is(.card, .sidebar, .grid-wrap, dialog, .topbar, .toast) { background: var(--s-glass); box-shadow: none; }
+:root[data-skin="sidik"][data-theme="blueprint"] :is(.step.active, .mode-btn.active) { background: transparent; box-shadow: inset 0 -2px 0 var(--s-accent); }
+:root[data-skin="sidik"][data-theme="blueprint"] .type-badge { background: color-mix(in srgb, var(--chip-fg) 12%, var(--s-bg-solid)); }
+:root[data-skin="sidik"][data-theme="blueprint"] :is(h3, .grid th, .side-group) { letter-spacing: .1em; }
+:root[data-skin="sidik"][data-theme="blueprint"] body { scrollbar-color: rgba(190, 220, 255, .35) transparent; accent-color: var(--s-accent); }
+:root[data-skin="sidik"] main { max-width: none; padding: 14px clamp(16px, 2.2vw, 28px) 28px; }
+:root[data-skin="sidik"][data-theme="standard"] main { padding-top: 22px; }
+:root[data-skin="sidik"] .sidebar { top: 100px; max-height: calc(100vh - 116px); }
+/* Standard: accent and green as text on the pale page / tinted banners fall just under 4.5:1, so text uses a deeper shade */
+:root[data-skin="sidik"][data-theme="standard"] :is(.link-btn, .code-details summary, .subtab.active) { color: color-mix(in srgb, var(--s-accent) 82%, var(--s-fg)); }
+:root[data-skin="sidik"][data-theme="standard"] .banner.ok { color: color-mix(in srgb, var(--s-ok) 82%, var(--s-fg)); }
+:root[data-skin="sidik"][data-theme="dark"] .type-badge { background: color-mix(in srgb, var(--chip-fg) 14%, var(--s-bg-solid)); }
