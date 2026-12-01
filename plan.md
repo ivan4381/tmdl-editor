@@ -1,7 +1,9 @@
 # plan.md — TMDL Description Editor
 
 > Dokumen kerja untuk dilanjutkan di Claude Code. Baca seluruh file ini sebelum menulis kode.
-> Status: **Milestone 0–2 dan 4 selesai; Milestone 3 selesai kecuali uji Apply manual di Power BI Desktop.** Lihat §10 dan catatan implementasi di §12.
+> Status: **Milestone 0–7 selesai** (core, UI, Excel, Saran AI, Power Query (M), refactor M). Yang tersisa: uji Apply
+> manual deskripsi objek di Power BI Desktop (Milestone 3) dan uji hasil refactor di Power BI (Milestone 7), keduanya oleh
+> pengguna. Lihat §10 dan catatan implementasi di §12.
 
 ---
 
@@ -10,7 +12,7 @@
 Membuat aplikasi web **satu file HTML, offline, tanpa server dan tanpa dependency** untuk:
 
 1. Menerima script TMDL yang di-copy dari **TMDL view** di Power BI Desktop (atau file `.tmdl` dari folder PBIP).
-2. Menampilkan daftar **tabel, kolom, dan measure** beserta deskripsinya (kalau sudah ada).
+2. Menampilkan daftar **tabel, kolom, dan measure** beserta deskripsinya (kalau sudah ada), serta query Power Query (M) dengan deskripsi query dan deskripsi per step (§7.6).
 3. Membiarkan pengguna mengisi atau mengubah deskripsi dengan cepat.
 4. Menghasilkan TMDL yang **identik dengan aslinya kecuali baris deskripsi**, siap di-paste kembali ke TMDL view lalu di-**Apply**.
 
@@ -151,12 +153,18 @@ createOrReplace
 
 ### v1.1 (Milestone 4)
 
-- Export/import CSV untuk diisi oleh SME.
+- Export/import ~~CSV~~ **Excel (.xlsx)** untuk diisi oleh SME.
 - Bulk fill, cari-ganti di deskripsi, dan template sederhana.
+
+### v1.2–v1.4 (Milestone 5–7, atas permintaan pengguna)
+
+- Saran deskripsi dengan AI (BYOK Gemini/Claude/Copilotku), per objek dan massal (§7.5).
+- Mode Power Query (M): deskripsi query (tabel dan `expression`) dan deskripsi per step sebagai komentar `//` (§7.6).
+- Refactor satu query M dengan AI sebagai artefak terpisah yang tidak mengubah script (§7.7).
 
 ### v2 (backlog, jangan dikerjakan sebelum diminta)
 
-- `expression`, `queryGroup`, `hierarchy`, `level`, `calculationGroup`/`calculationItem`, `partition`, `function` (DAX UDF), `relationship`, dan `role`.
+- ~~`expression`~~ (deskripsi query, selesai di Milestone 6), `queryGroup`, `hierarchy`, `level`, `calculationGroup`/`calculationItem`, `partition`, `function` (DAX UDF), `relationship`, dan `role`.
 - Mode folder PBIP (banyak file → unduh ZIP).
 - ~~Saran deskripsi via LLM API (opt-in eksplisit karena data keluar dari browser).~~ Selesai (Gemini, Claude, Copilotku via Worker BATIK; BYOK).
 - Virtualisasi list untuk model yang sangat besar.
@@ -189,31 +197,41 @@ tmdl-description-editor/
 ├─ plan.md
 ├─ README.md
 ├─ package.json            # hanya "type": "module" + scripts: test, build. Tanpa dependencies
-├─ build.mjs               # inline src/**/*.js + styles.css ke dist/*.html
+├─ build.mjs               # bundel modul ES + styles.css ke dist/*.html, plus cek sintaks bundel
 ├─ src/
-│  ├─ index.html           # template; <!--INLINE_CSS--> dan <!--INLINE_JS--> diganti saat build
-│  ├─ styles.css
-│  ├─ core/
+│  ├─ index.html           # template + CSP; <!--INLINE_CSS--> dan <!--INLINE_JS--> diganti saat build
+│  ├─ styles.css           # token warna light/dark di :root
+│  ├─ core/                # pure function, tanpa DOM
 │  │  ├─ text.js           # detectEol, splitLines, joinLines, BOM, measureIndent
 │  │  ├─ names.js          # parseObjectName, quoteName (kutip, escape '')
-│  │  ├─ parser.js         # parseTmdl(text) -> ParseResult
+│  │  ├─ parser.js         # parseTmdl(text) -> ParseResult (objek + rentang kode M)
+│  │  ├─ mquery.js         # tokenizer M, findSteps, collectQueries, deskripsi step
 │  │  ├─ writer.js         # applyDescriptions(parseResult, edits) -> string
 │  │  ├─ validator.js      # validateRoundTrip(original, output) -> ValidationResult
-│  │  ├─ diff.js           # lineDiff sederhana untuk preview
-│  │  └─ csv.js            # toCsv / fromCsv (RFC 4180, BOM, ; atau ,)
+│  │  ├─ diff.js           # Myers diff + hunk untuk preview
+│  │  ├─ items.js          # baris grid (gabung duplikat), ringkasan
+│  │  ├─ classify.js       # kategori sidebar: Special/Fact/Dimension/Staging/Lainnya/Fungsi & Parameter
+│  │  ├─ zip.js, xlsx.js, sheet.js   # tulis/baca .xlsx tanpa library, pemetaan baris
+│  │  ├─ bulk.js           # template {name}/{table}/{type}, cari & ganti
+│  │  ├─ ai-prompt.js      # prompt, batch, parsing jawaban, sensor literal M
+│  │  └─ refactor.js       # prompt refactor, parsing, analisis hasil
+│  ├─ ai/
+│  │  └─ providers.js      # klien BYOK Gemini / Claude / Copilotku (fetch)
 │  └─ ui/
-│     ├─ app.js            # bootstrap, state store
+│     ├─ app.js            # bootstrap, state store, mode bar
 │     ├─ input-panel.js
-│     ├─ grid.js
+│     ├─ grid.js           # grid objek, filter, paginasi, sidebar tabel
+│     ├─ side-groups.js    # sidebar berkelompok (collapse, jumlah)
+│     ├─ mquery-panel.js   # mode Power Query: sidebar query, tabel step, kode lengkap, hasil refactor
+│     ├─ tools.js          # Excel, isi massal, cari & ganti
+│     ├─ ai.js             # pengaturan AI, ✨, isi massal AI, refactor, pemakaian token
 │     ├─ output-panel.js
-│     └─ storage.js        # draft di localStorage (try/catch)
+│     ├─ dom.js
+│     └─ storage.js        # draft, prefs, key AI (try/catch)
 ├─ test/
 │  ├─ fixtures/            # *.tmdl dengan TAB asli, plus *.expected.tmdl
-│  ├─ parser.test.js
-│  ├─ writer.test.js
-│  ├─ validator.test.js
-│  ├─ names.test.js
-│  └─ csv.test.js
+│  ├─ gen-full-model-large.mjs
+│  └─ *.test.js            # text, names, parser, writer, validator, items, xlsx, bulk, ai, mquery, refactor, classify
 └─ dist/
    └─ tmdl-description-editor.html
 ```
@@ -223,7 +241,7 @@ tmdl-description-editor/
 ## 6. Model data
 
 ```js
-/** @typedef {'table'|'column'|'measure'} ObjType */
+/** @typedef {'table'|'column'|'measure'|'expression'} ObjType */
 
 /**
  * @typedef {Object} TmdlObject
@@ -239,6 +257,9 @@ tmdl-description-editor/
  * @property {string=} dataType
  * @property {boolean} isHidden
  * @property {boolean} editable     // false untuk `ref table`
+ * @property {string=} dataCategory // table: mis. `Time` (tabel tanggal)
+ * @property {string=} queryGroup   // expression: `queryGroup`
+ * @property {string=} resultType   // expression: annotation `PBI_ResultType` (Table, Text, Function, …)
  */
 
 /**
@@ -249,10 +270,22 @@ tmdl-description-editor/
  * @property {boolean} trailingNewline
  * @property {TmdlObject[]} objects
  * @property {{line:number, message:string}[]} warnings
+ * @property {MQueryRange[]} mQueries   // lokasi kode M: partition `= m` dan expression
+ */
+
+/**
+ * @typedef {Object} MQuery            // hasil collectQueries (mquery.js)
+ * @property {string}  key             // `partition|tabel|partition` atau key expression
+ * @property {'partition'|'expression'} kind
+ * @property {string}  name, table, descKey   // descKey = objek yang `///`-nya jadi deskripsi query
+ * @property {boolean} editable
+ * @property {string}  code            // badan M (dedent), '' jika inline
+ * @property {MStep[]} steps           // key `step|<queryKey>|<nama step>`, line, descStart, indent, originalDesc, commentable, code
+ * @property {string}  error           // alasan step tidak dikenali ('' jika normal)
  */
 ```
 
-`edits` adalah `Map<key, string>` berisi deskripsi baru. String kosong berarti hapus deskripsi.
+`edits` adalah `Map<key, string>` berisi deskripsi baru (key objek atau key step). String kosong berarti hapus deskripsi.
 
 ---
 
@@ -267,7 +300,7 @@ Parser bekerja per baris dalam satu pass, dengan stack konteks berbasis indentas
 3. Untuk baris di luar fence, hitung `depth` dari prefix whitespace. Unit indentasi dideteksi dari baris pertama yang terindentasi (tab = 1; jika spasi, pakai lebar spasi itu).
 4. Kenali deklarasi dengan regex case-insensitive pada isi baris setelah indentasi:
    - `^(ref\s+)?table\s+(<nama>)\s*$`
-   - Tidak ada regex untuk `expression`/`queryGroup`. Keduanya cukup ditangani oleh aturan "objek lain" di langkah 5: di-push sebagai non-container, isinya diabaikan.
+   - `^(ref\s+)?expression\s+(<nama>)(\s*=(.*))?$` → objek bertipe `expression` (sejak Milestone 6; deskripsinya diedit di mode Power Query, tidak tampil di grid utama). `queryGroup` tetap ditangani aturan "objek lain" di langkah 5.
    - `^(column|measure)\s+(<nama>)(\s*=.*)?$`
    - `<nama>` = `'(?:[^']|'')+'` atau `[^\s=:'.]+` (karakter seperti `+`, `\`, `&`, `-` boleh muncul tanpa kutip)
    - Satu baris bisa membuka fence sekaligus menjadi deklarasi (`measure 'X' = ```` `). Proses deklarasinya dulu, baru masuk ke mode fence.
@@ -276,7 +309,7 @@ Parser bekerja per baris dalam satu pass, dengan stack konteks berbasis indentas
    - Keyword container: `createOrReplace`, `database`, `model` (dengan atau tanpa nama). Saat ditemukan, push ke stack.
    - `table` / `ref table` **hanya diterima jika semua entri di stack adalah container** (atau stack kosong). Jadi tabel di kedalaman 0, 1, 2, maupun 3 tetap dikenali selama induknya `createOrReplace`/`database`/`model`.
    - `column`/`measure` hanya diterima di `tableDepth + 1` saat tabel berada di puncak stack.
-   - Objek lain di level model (`relationship`, `role`, `culture`, `perspective`, `expression`, `dataSource`, `queryGroup`, `function`, `annotation`, `ref ...`) di-push sebagai *non-container*. Isinya diabaikan, tapi tetap dibiarkan utuh di output.
+   - Objek lain di level model (`relationship`, `role`, `culture`, `perspective`, `dataSource`, `queryGroup`, `function`, `annotation`, `ref ...`) di-push sebagai *non-container*. Isinya diabaikan, tapi tetap dibiarkan utuh di output.
    - Baris di kedalaman ≤ `tableDepth` yang bukan deskripsi atau blank akan menutup konteks tabel.
    - Baris yang lebih dalam (properti, ekspresi tanpa fence) diabaikan. Karena itu teks `column`/`measure` di dalam DAX tidak salah terdeteksi.
 6. **Deskripsi.** Saat deklarasi yang valid ditemukan, telusuri mundur dari `declLine - 1` selama barisnya berbentuk `^<indent yang sama>///`. Rentang yang ditemukan menjadi `descStart..declLine-1`. Ambil isinya dengan menghapus `///` dan satu spasi pertama (jika ada). **Blank line memutus rangkaian deskripsi.**
@@ -355,16 +388,23 @@ Tata letak tiga langkah dalam satu halaman, dengan tab/stepper: **1. Input → 2
 - Jika ada draft di localStorage untuk input yang sama (dicocokkan lewat hash teks), tampilkan tawaran untuk memulihkannya.
 
 **Edit**
-- Karena skenario utama adalah script seluruh model (bisa ribuan objek), **grid hanya me-render satu tabel aktif** dalam satu waktu. Tampilan lintas tabel ("Semua kosong", hasil pencarian) dipaginasi, maksimal 200 baris per halaman. Jangan me-render ribuan textarea sekaligus.
-- Sidebar daftar tabel dengan progres per tabel (contoh: `Sales 12/30`). Tabel bisa diurutkan berdasarkan nama atau "paling banyak yang kosong".
+- Karena skenario utama adalah script seluruh model (bisa ribuan objek), **grid hanya me-render satu tabel aktif** dalam satu waktu. Grid dipaginasi 10 / 25 (default) / 50 baris per halaman (pilihan disimpan di prefs). Jangan me-render ribuan textarea sekaligus.
+- Sidebar daftar tabel dengan progres per tabel (contoh: `Sales 12/30`), dikelompokkan Special / Fact / Dimension / Lainnya (`classify.js`), kategori bisa di-collapse dengan jumlah anggota. Posisi scroll sidebar dipertahankan saat render ulang.
 - Semua teks ekspresi atau baris yang ditampilkan dipotong (misalnya maksimal 300 karakter per baris di grid dan 2.000 di diff) karena ada baris JSON ±160.000 karakter.
-- Grid berkolom: Tipe (ikon), Nama, DataType, Ekspresi (terpotong, lengkap saat hover/expand), dan **Deskripsi** (textarea auto-grow).
+- Grid berkolom: Tipe (chip teks Tabel / Kolom / Measure), Nama, DataType, Ekspresi (terpotong, lengkap saat hover/expand), dan **Deskripsi** (textarea auto-grow).
 - Baris tabel itu sendiri ditampilkan paling atas di setiap grup.
-- Filter: Semua / Kosong / Terisi / Diubah; sembunyikan objek `isHidden`; pencarian nama.
+- Filter status: Semua / Kosong / Terisi / Diubah, digabung (AND) dengan filter tipe: Semua tipe / Hanya Kolom / Hanya Measure; sembunyikan objek `isHidden`; pencarian nama.
 - Keyboard: `Enter` = simpan & pindah ke berikutnya, `Shift+Enter` = baris baru, `Esc` = batalkan perubahan sel, `Ctrl+F` = fokus pencarian.
 - Penanda visual untuk deskripsi yang diubah dibanding aslinya, plus tombol reset per sel.
-- Progres total di header.
+- Progres total di header (jumlah dan persentase).
+- Tombol ✨ per baris dan **✨ Isi dengan AI…** (hanya kosong / semua, konfirmasi sebelum menimpa); hasil AI bertanda "✨ saran AI" sampai disunting.
 - Autosave (debounce 500 ms) ke localStorage. Semua akses dibungkus try/catch.
+
+**Mode Power Query (M)** (tombol mode di atas grid: "Tabel, kolom & measure | Power Query (M)")
+- Sidebar query dikelompokkan Special / Fact / Dimension / Staging / Lainnya / Fungsi & Parameter; query yang tidak dimuat ditulis miring; tag fungsi/parameter; titik oranye untuk query yang deskripsinya diubah; 🛠 untuk query yang punya hasil refactor.
+- Detail query: deskripsi query, tabel step (nama, potongan kode dengan tooltip dan tautan "selengkapnya" bila terpotong, deskripsi, ✨), dan kode M lengkap yang selalu memuat deskripsi step terkini.
+- Sub-tab "Deskripsi step" / "Hasil refactor". Hasil refactor: baris aksi (Copy, Download .pq, Refactor ulang), statistik baris/step sebelum → sesudah, pemeriksaan, penjelasan yang bisa dibuka/tutup, diff terhadap kode asli.
+- Komentar M disorot hijau (token `--code-comment`) di semua tampilan kode.
 
 **Output**
 - Tampilan diff (hanya hunk yang berubah, dengan konteks ±2 baris).
@@ -374,7 +414,7 @@ Tata letak tiga langkah dalam satu halaman, dengan tab/stepper: **1. Input → 2
 - Jika input adalah script seluruh model, tampilkan peringatan: Apply akan menjalankan `createOrReplace` untuk seluruh model. Validator menjamin hanya deskripsi yang berubah, tapi sebaiknya tetap simpan salinan script asli. Tambahkan tombol **Download original** sebagai backup.
 
 **Gaya**
-- CSS sendiri dengan variabel warna di `:root` supaya mudah di-theme. Mendukung light/dark mengikuti `prefers-color-scheme`.
+- CSS sendiri dengan variabel warna di `:root` supaya mudah di-theme. Mendukung light/dark mengikuti `prefers-color-scheme`. Semua pasangan warna memenuhi kontras WCAG 2.1 AA (diaudit, lihat §12).
 - Font sistem, tanpa font eksternal.
 
 ---
@@ -404,6 +444,7 @@ Setiap fixture punya `NN-nama.tmdl` (input) dan, bila relevan, `NN-nama.expected
 | 17 | `full-model` | **Sudah tersedia:** `17-full-model.tmdl` (313 baris, CRLF). Isinya potongan verbatim dari script seluruh model asli, dengan URL SharePoint diganti placeholder dan JSON linguisticMetadata dipersingkat. Hasil parse yang diharapkan ada di bawah tabel ini |
 | 18 | `full-model-large` | Model sintetis ±200 tabel / ±5.000 kolom, ditambah satu baris JSON 200.000 karakter (dibuat oleh script generator di `test/`). Parse + write harus selesai < 1 detik di Node |
 | 19 | `perspective-names` | `perspectiveTable Sales` / `perspectiveColumn X` tidak terdeteksi sebagai tabel atau kolom |
+| 20 | `mquery` | Partition `= m` dan expression (ber-fence, fungsi sebaris, struktur rusak), komentar step yang sudah ada, step `#"…"`, `//` di dalam string, let bersarang, step sebaris yang tidak bisa dikomentari. Expected: deskripsi step dan query ditambah/diubah/dihapus |
 
 Setiap test writer juga menjalankan validator pada hasilnya, dan validator harus lolos.
 
@@ -461,13 +502,30 @@ Kerjakan berurutan. Centang `[x]` setelah selesai dan test hijau.
 - **Selesai jika:** alur end-to-end berhasil pada minimal satu model nyata, dan tidak ada request jaringan di DevTools.
 
 ### Milestone 4 — v1.1
-- [x] `csv.js` beserta test (quoting, multi-baris, BOM, `;` dan `,`)
-- [x] Export/import CSV dengan layar ringkasan pencocokan
+- [x] ~~`csv.js` beserta test~~ diganti `zip.js` + `xlsx.js` + `sheet.js` beserta test
+- [x] Export/import ~~CSV~~ Excel dengan layar ringkasan pencocokan
 - [x] Bulk fill untuk baris terpilih, dan cari-ganti di deskripsi
 - [x] Template sederhana dengan placeholder `{name}` dan `{table}` (plus `{type}`)
 
+### Milestone 5 — Saran AI
+- [x] Provider BYOK Gemini, Claude, Copilotku (via Worker BATIK), daftar model "Nama (Provider)"
+- [x] ✨ per objek, isi massal (hanya kosong / semua) dengan konfirmasi timpa, batch + retry
+- [x] Pemakaian token per aksi dan total sesi
+- [x] Test dengan `fetch` tiruan (tanpa jaringan)
+
+### Milestone 6 — Power Query (M)
+- [x] Uji manual di Power BI Desktop (oleh pengguna): komentar step = deskripsi step, deskripsi tabel = deskripsi query, Apply tanpa refresh
+- [x] Parser mencatat rentang M; `mquery.js` (tokenizer, step, deskripsi); writer/validator diperluas untuk key `step|`
+- [x] Mode Power Query di UI, ✨ per step/query dan massal, opsi sensor literal
+- [x] Fixture 20 + test (positif dan negatif)
+
+### Milestone 7 — Refactor M dengan AI
+- [x] `refactor.js` (prompt tertanam, aturan pengaman, parsing JSON/markdown, analisis), pilihan bahasa ID/EN
+- [x] Sub-tab "Hasil refactor", Copy / Download .pq / Refactor ulang, statistik sebelum → sesudah
+- [ ] Uji hasil refactor di Power BI (tempel, refresh, bandingkan data). **Perlu dilakukan pengguna**
+
 ### Backlog v2
-Lihat §3. Jangan dikerjakan tanpa konfirmasi.
+Lihat §3. Jangan dikerjakan tanpa konfirmasi. Ide yang pernah disebut tapi belum diminta: estimasi biaya AI, mode folder PBIP, export Excel untuk deskripsi step M.
 
 ---
 
@@ -504,7 +562,7 @@ Lihat §3. Jangan dikerjakan tanpa konfirmasi.
 - **Validator** juga memeriksa bahwa deskripsi objek `ref` tidak berubah.
 - **Ringkasan ekspresi** ikut menyertakan komentar `///` DAX yang dalam (hanya untuk konteks di UI), maksimal 40 baris / 4.000 karakter. Grid memotong per baris di 300 karakter, dan diff di 2.000.
 - **Fixture 18** dibuat di memori oleh `test/gen-full-model-large.mjs` (±980 KB, 200 tabel, 5.000 kolom, 1.000 measure, JSON 200.000 karakter). Di Node: parse ±50 ms dan write ±20 ms. Di Chromium: parse + ringkasan ±0,6 detik, halaman Output (write + validate + diff) ±0,15 detik.
-- **CSP** `connect-src 'none'` dipasang di HTML sebagai jaminan offline.
+- **CSP** awalnya `connect-src 'none'`; sejak fitur AI menjadi allowlist tiga host (`generativelanguage.googleapis.com`, `api.anthropic.com`, `batik-copilotku-proxy.ivan-saja.workers.dev`), dipakai hanya saat tombol AI ditekan.
 - **Duplikat key / partial declaration** digabung menjadi satu baris di grid (`items.js`), dengan penanda `×N`.
 - **Bulk fill** tanpa baris tercentang menargetkan semua objek editable di tampilan aktif (dengan konfirmasi jumlah di modal).
 - **Excel menggantikan CSV** (permintaan pengguna). Writer/reader `.xlsx` ditulis sendiri tanpa dependency; diverifikasi terbaca openpyxl, dan file yang disimpan ulang openpyxl terbaca kembali.
@@ -514,3 +572,7 @@ Lihat §3. Jangan dikerjakan tanpa konfirmasi.
 - **Bug diperbaiki:** jalur Claude selalu mengirim skema structured output milik fitur deskripsi objek, termasuk untuk saran deskripsi step M (jawaban dipaksa berbentuk `{items}` sehingga saran M gagal). Sekarang tiap fitur mengirim skemanya sendiri (`SCHEMAS.descriptions|mquery|refactor`).
 - **Audit kontras (WCAG 2.1 AA, axe-core + hitungan token, 13 layar × terang/gelap):** diperbaiki toast sukses/error di mode gelap (teks gelap `--on-status`), label "diubah" (`--changed` terang `#8a5a00`), placeholder (pakai `--muted`), baris read-only (tanpa opacity seluruh baris), hijau OK terang (`#17703f`), tepi input/tombol (`--border-strong` `#8a94a3` / `#5d6878`, ≥ 3:1). Hasil pindai ulang: 0 pelanggaran.
 - **Pengelompokan sidebar (`classify.js`):** urutan Special → Fact → Dimension → (Staging) → Lainnya → (Fungsi & Parameter). Awalan Dim/Fact/fn/fx/Staging/stg: karakter setelah awalan bukan huruf kecil (awalan huruf besar semua: bukan huruf, atau huruf besar diikuti huruf kecil). Special: nama kalender/tanggal (termasuk `LocalDateTable_`/`DateTableTemplate_`), `dataCategory: Time`, nama tabel measure, atau tabel berisi measure tanpa kolom data (maks. satu kolom bantu). Parameter: `IsParameterQuery = true`; fungsi: awalan, `PBI_ResultType = Function`, atau literal fungsi. Expression = tidak dimuat ke model (italic, kecuali fungsi/parameter). Parser kini mencatat `dataCategory`, `queryGroup`, `PBI_ResultType`, dan isi expression satu baris.
+- **Build** memeriksa sintaks bundel (`new Function(runtime)`, tanpa menjalankan) setelah sebuah deklarasi `const` ganda sempat lolos ke HTML.
+- **Pemakaian token:** dibaca dari laporan provider (`usageMetadata` Gemini, `usage` Claude/Copilotku; token keluar termasuk token berpikir). Ditampilkan sebagai notifikasi untuk satu objek/step/refactor, ringkasan akhir isi massal, dan total sesi di ⚙ AI. Provider yang tidak melapor ditulis "tidak dilaporkan".
+- **Kode M lengkap** di mode Power Query disusun ulang dari baris asli dengan deskripsi step yang sedang diedit (`queryCodeWithDescriptions`), jadi selalu sama dengan yang akan ditulis writer.
+- **Potongan kode step** dipotong dengan CSS; tautan "selengkapnya" hanya muncul bila teks benar-benar terpotong (dicek lewat overflow setelah render), tooltip berisi kode step (dibatasi).

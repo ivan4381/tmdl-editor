@@ -1,10 +1,11 @@
 # TMDL Description Editor
 
 Aplikasi web **satu file HTML, offline, tanpa dependency** untuk mengisi atau mengubah deskripsi
-**tabel, kolom, dan measure** pada script TMDL dari Power BI Desktop.
+**tabel, kolom, dan measure**, serta deskripsi **query dan step Power Query (M)**, pada script TMDL dari
+Power BI Desktop. Saran deskripsi dan refactor query M dengan AI tersedia secara opsional (BYOK).
 
-Output-nya identik byte-per-byte dengan input **kecuali baris deskripsi `///`**. Hal ini dijamin oleh
-validator: kalau ada perubahan di luar baris deskripsi, tombol Copy dan Download diblokir.
+Output-nya identik byte-per-byte dengan input **kecuali baris deskripsi** (`///` di atas objek dan komentar
+`//` di atas step M). Hal ini dijamin oleh validator: kalau ada perubahan lain, tombol Copy dan Download diblokir.
 
 ## Cara pakai (pengguna)
 
@@ -16,13 +17,16 @@ validator: kalau ada perubahan di luar baris deskripsi, tombol Copy dan Download
 4. Isi deskripsi di langkah **Edit**:
    - `Enter` menyimpan dan pindah ke baris berikutnya, `Shift+Enter` membuat baris baru,
      `Esc` membatalkan perubahan sel, dan `Ctrl+F` membuka pencarian.
+   - Kolom tipe berupa chip teks **Tabel / Kolom / Measure**. Progres total dan per tabel ditampilkan sebagai
+     jumlah dan persentase.
    - Filter status (Semua / Kosong / Terisi / Diubah) dan filter tipe (Semua tipe / Hanya Kolom / Hanya Measure)
      bekerja bersamaan, misalnya Hanya Kolom + Terisi. Ada juga opsi sembunyikan objek hidden dan progres per tabel.
    - Paginasi di bawah grid: 10, 25 (default), atau 50 baris per halaman; pilihan diingat browser.
    - Sidebar dikelompokkan otomatis (bisa di-expand/collapse): **Special Table** (kalender: nama seperti Calendar/DimDate/
      Date Table, `dataCategory: Time`, tabel tanggal otomatis; tabel measure: nama seperti Measures Table/_Measures, atau
      tabel yang hanya berisi measure), **Fact Table** (`Fact…`), **Dimension Table** (`Dim…`), **Lainnya**. Huruf setelah
-     awalan tidak boleh huruf kecil (`Factory`, `Dimonitor` masuk Lainnya). Di mode Power Query ditambah **Staging**
+     awalan tidak boleh huruf kecil (`Factory`, `Dimonitor` masuk Lainnya). Setiap kategori menampilkan jumlah anggotanya,
+     dan posisi scroll sidebar tetap saat memilih tabel. Di mode Power Query ditambah **Staging**
      (`Staging…`/`stg…` atau query group "Staging") dan **Fungsi & Parameter** (`fn…`/`fx…`, `PBI_ResultType = Function`,
      fungsi `(x) =>`, atau `meta [IsParameterQuery = true]`). Query yang tidak dimuat ke model ditulis *miring*.
    - **✨ Saran AI** per objek (tombol ✨ di setiap baris) atau sekaligus lewat **✨ Isi dengan AI…**
@@ -36,8 +40,8 @@ validator: kalau ada perubahan di luar baris deskripsi, tombol Copy dan Download
    salinan aslinya lewat **Download original**.
 
 Catatan:
-- Hanya `table`, `column`, dan `measure` yang bisa diedit. Deskripsi milik `expression`, `queryGroup`, dan objek
-  lain dibiarkan apa adanya.
+- Di grid utama hanya `table`, `column`, dan `measure` yang bisa diedit. Deskripsi `expression` (parameter, fungsi,
+  staging) diedit di mode Power Query (M). Deskripsi `queryGroup`, `model`, dan objek lain dibiarkan apa adanya.
 - `ref table X` (script parsial) ditampilkan read-only. Measure dan kolom di bawahnya tetap bisa diedit.
 - Teks yang **ditempel** ke textarea selalu dinormalkan browser ke line ending LF (aturan standar `<textarea>`).
   TMDL view menerima LF. File yang di-drag mempertahankan CRLF dan BOM persis.
@@ -53,7 +57,8 @@ Catatan:
   Key hanya dikirim ke API provider-nya.
 - **Data yang dikirim:** untuk objek yang diminta saja: nama, tipe, tabel, data type, ekspresi DAX (dipotong),
   deskripsi yang ada, nama kolom/measure lain di tabel yang sama, dan konteks bisnis. Script lengkap, partition/M,
-  dan objek lain tidak dikirim. Fitur ini perlu persetujuan eksplisit di pengaturan.
+  dan objek lain tidak dikirim. Untuk fitur Power Query (deskripsi step dan refactor), kode M query yang diminta ikut
+  dikirim (bisa disensor, lihat di bawah). Fitur ini perlu persetujuan eksplisit di pengaturan.
 - Hasil AI ditandai **✨ saran AI** dan bergaris putus-putus di grid sampai Anda menyuntingnya. Validator tetap berlaku.
 - **Pemakaian token** ditampilkan setelah setiap pemanggilan AI: notifikasi untuk ✨ satu objek/step dan refactor,
   ringkasan akhir untuk isi massal, dan total sejak halaman dibuka di ⚙ AI. Angka berasal dari laporan provider
@@ -76,6 +81,11 @@ Catatan:
 - AI tidak pernah mengubah kode M: ia hanya memberi teks deskripsi, dan validator memastikan kode M (selain komentar
   deskripsi step) tetap identik byte-per-byte. Opsi **sensor** di ⚙ AI mengganti URL, server, path, dan email di kode M
   dengan placeholder (`<URL_1>`, `<SERVER_1>`, …) sebelum dikirim.
+- Sidebar query dikelompokkan seperti sidebar tabel (lihat di atas), kategorinya bisa di-collapse dan berwarna aksen.
+  Query yang deskripsinya sudah diubah ditandai **titik oranye**.
+- Tabel step menampilkan potongan kode tiap step; arahkan kursor untuk melihat tooltip, atau klik **selengkapnya** bila
+  kode terpotong. **Kode M lengkap** di bawahnya selalu menampilkan deskripsi step terkini (termasuk yang baru diisi atau diubah
+  di layar). Komentar M ditampilkan berwarna hijau di semua tampilan kode (pratinjau, kode lengkap, hasil refactor, diff).
 - Diuji manual di Power BI Desktop: komentar step tampil sebagai deskripsi step; Apply tidak menghapus data dan tidak
   meminta refresh; deskripsi tabel dan expression tampil di Query properties.
 
@@ -87,7 +97,8 @@ Catatan:
   pengaman (kolom output, sumber data, referensi query, RangeStart/RangeEnd tidak boleh berubah) dan format jawaban JSON.
 - Hasil tampil di sub-tab **Hasil refactor** (query diberi tanda 🛠 di sidebar): kode refactor, versi alternatif (jika
   ada), perbandingan dengan kode asli, jumlah baris kode dan step sebelum → sesudah (tanpa komentar dan baris kosong),
-  pemeriksaan otomatis, dan penjelasan perubahan. **Copy** atau **Download .pq** untuk ditempel sendiri di Advanced Editor.
+  pemeriksaan otomatis, dan penjelasan perubahan (bisa dibuka/tutup). **Copy**, **Download .pq**, atau **Refactor ulang**
+  ada di satu baris di atas kode; hasilnya ditempel sendiri di Advanced Editor.
 - Hasil refactor **tidak pernah mengubah script TMDL** dan hanya disimpan selama tab terbuka. Belum diuji: refresh dan
   bandingkan hasil di Power BI setelah menempel.
 
@@ -96,22 +107,24 @@ Catatan:
 Butuh Node.js ≥ 18. Tidak ada `npm install` karena tidak ada dependency.
 
 ```bash
-npm test         # node --test: parser, writer, validator, diff, xlsx/sheet, items, AI (fetch tiruan, tanpa jaringan)
+npm test         # node --test (120 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
 npm run build    # menghasilkan dist/tmdl-description-editor.html
 ```
 
 Struktur:
 
 ```
-src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
+src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
 src/ai/     klien AI BYOK (Gemini, Claude, Copilotku via Worker) lewat fetch; dipanggil hanya dari src/ui/ai.js
-src/ui/     DOM: app (state), input-panel, grid, mquery-panel, tools (Excel/bulk/replace), ai (pengaturan, ✨, isi massal), output-panel, storage, dom
+src/ui/     DOM: app (state), input-panel, grid, mquery-panel, side-groups (sidebar berkelompok), tools (Excel/bulk/replace),
+            ai (pengaturan, ✨, isi massal, refactor, pemakaian token), output-panel, storage, dom
 src/index.html, src/styles.css   template; build.mjs meng-inline CSS dan JS ke satu file
 test/       node:test + fixtures (TAB asli, lihat .editorconfig dan .gitattributes)
 reference/  prototipe Python algoritma parser (hanya acuan, tidak ikut build)
 ```
 
-- `build.mjs` membundel modul ES (import/export bernama) menjadi registry modul di dalam satu IIFE.
+- `build.mjs` membundel modul ES (import/export bernama) menjadi registry modul di dalam satu IIFE, lalu memeriksa
+  sintaks hasil bundel (build gagal bila ada error sintaks, misalnya deklarasi ganda).
 - Fixture 18 (model sintetis 200 tabel / 5.000 kolom + baris JSON 200.000 karakter) dibuat di memori oleh
   `test/gen-full-model-large.mjs`. Jalankan `node test/gen-full-model-large.mjs out.tmdl` untuk menulisnya ke file.
 - Sampel model asli jangan di-commit. Simpan di `local-samples/` (sudah ada di `.gitignore`).
