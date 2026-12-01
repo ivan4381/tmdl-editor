@@ -327,17 +327,18 @@ export function initGrid(app, root) {
     let exprCell = null;
     if (it.expression) {
       const s = exprSummary(it.expression);
-      const pre = h('pre', { class: 'expr', title: s.full.length < 4000 ? s.full : undefined, text: s.short });
-      exprCell = [pre];
-      if (s.more) {
-        const btn = h('button', { type: 'button', class: 'link-btn', text: 'selengkapnya' });
-        btn.addEventListener('click', () => {
-          const open = pre.classList.toggle('expanded');
-          pre.textContent = open ? s.full : s.short;
-          btn.textContent = open ? 'ringkas' : 'selengkapnya';
-        });
-        exprCell.push(btn);
-      }
+      const pre = h('pre', { class: 'expr', title: s.full.length < 4000 ? s.full : s.full.slice(0, 4000) + '\n…', text: s.short });
+      const btn = h('button', { type: 'button', class: 'link-btn', text: 'selengkapnya', hidden: !s.more });
+      btn.addEventListener('click', () => {
+        const open = pre.classList.toggle('expanded');
+        pre.textContent = open ? s.full : s.short;
+        btn.textContent = open ? 'ringkas' : 'selengkapnya';
+      });
+      // A single long line wraps and is clipped by the preview height: offer the link too.
+      requestAnimationFrame(() => {
+        if (btn.hidden && pre.scrollHeight > pre.clientHeight + 2) btn.hidden = false;
+      });
+      exprCell = [pre, btn];
     }
 
     const nameCell = h('td', { class: 'c-name' },

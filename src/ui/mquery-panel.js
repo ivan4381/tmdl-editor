@@ -107,7 +107,11 @@ export function initMPanel(app, root) {
     if (qd && qd.editable) keys.push(q.descKey);
     for (const st of q.steps) if (st.commentable) keys.push(st.key);
     const filled = keys.filter((k) => !isEmptyKey(k)).length;
-    return { filled, total: keys.length };
+    const changed = keys.filter((k) => {
+      const e = app.entry(k);
+      return e && normalizeDescription(app.desc(e)) !== normalizeDescription(e.originalDesc);
+    }).length;
+    return { filled, total: keys.length, changed };
   }
 
   // ---------- sidebar ----------
@@ -177,6 +181,8 @@ export function initMPanel(app, root) {
     el.querySelector('.side-count').textContent = `${s.filled}/${s.total}`;
     /** @type {HTMLElement} */ (el.querySelector('.side-bar > span')).style.width = (s.total ? (s.filled / s.total) * 100 : 100) + '%';
     el.classList.toggle('complete', s.total > 0 && s.filled === s.total);
+    el.classList.toggle('has-changes', s.changed > 0);
+    el.title = label(q) + (el.classList.contains('not-loaded') ? ' · tidak dimuat ke model' : '') + (s.changed ? ` · ${fmt(s.changed)} deskripsi diubah` : '');
   }
 
   function markActive() {
@@ -236,22 +242,23 @@ export function initMPanel(app, root) {
     return { ta, meta };
   }
 
+  /** Step code snippet: full code as tooltip, "selengkapnya" whenever the snippet is cut off. */
   function codePreview(code) {
     const lines = code.split('\n');
     const short = lines.slice(0, CODE_PREVIEW_LINES).map((l) => truncate(l, LINE_MAX)).join('\n');
     const full = lines.map((l) => truncate(l, LINE_MAX)).join('\n');
-    const pre = setCode(h('pre', { class: 'expr' }), short);
-    const out = [pre];
-    if (lines.length > CODE_PREVIEW_LINES) {
-      const btn = h('button', { type: 'button', class: 'link-btn', text: 'selengkapnya' });
-      btn.addEventListener('click', () => {
-        const open = pre.classList.toggle('expanded');
-        setCode(pre, open ? full : short);
-        btn.textContent = open ? 'ringkas' : 'selengkapnya';
-      });
-      out.push(btn);
-    }
-    return out;
+    const pre = setCode(h('pre', { class: 'expr', title: full.length <= 4000 ? full : full.slice(0, 4000) + '\n…' }), short);
+    const btn = h('button', { type: 'button', class: 'link-btn', text: 'selengkapnya', hidden: lines.length <= CODE_PREVIEW_LINES });
+    btn.addEventListener('click', () => {
+      const open = pre.classList.toggle('expanded');
+      setCode(pre, open ? full : short);
+      btn.textContent = open ? 'ringkas' : 'selengkapnya';
+    });
+    // A single long line wraps and is clipped by the preview height: offer the link too.
+    requestAnimationFrame(() => {
+      if (btn.hidden && pre.scrollHeight > pre.clientHeight + 2) btn.hidden = false;
+    });
+    return [pre, btn];
   }
 
   function renderMain() {
