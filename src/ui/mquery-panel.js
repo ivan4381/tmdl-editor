@@ -554,4 +554,26 @@ export function initMPanel(app, root) {
   app.on('aisettings', () => {
     if (visible()) renderMain();
   });
+  // Jump to one query (host shortcut): {type:'query', name} for an expression, {type:'query', table} for a table's partition.
+  app.on('focus', (/** @type {{type?:string, table?:string, name?:string}} */ t) => {
+    if (t.type !== 'query') return;
+    const d = doc();
+    if (!d) return;
+    const lc = (x) => String(x || '').toLowerCase();
+    const q = t.table
+      ? d.queries.find((x) => x.kind === 'partition' && lc(x.table) === lc(t.table))
+      : d.queries.find((x) => x.kind === 'expression' && lc(x.name) === lc(t.name));
+    if (!q) {
+      toast(`Query ${t.table || t.name} tidak ditemukan di editor.`, 'error');
+      return;
+    }
+    ui.current = q.key;
+    ui.filter = 'all';
+    filterSel.value = 'all';
+    app.goto('edit');
+    app.setEditMode('mquery');
+    renderAll();
+    const el = ui.sideItems.get(q.key);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  });
 }

@@ -318,11 +318,14 @@ export async function listModels(keys, signal) {
   return { models, errors };
 }
 
-/** Cheapest sensible default: newest Gemini Flash-Lite, else newest Claude Haiku, else a Copilotku Haiku, else the first model. */
+/**
+ * Cheapest sensible default: newest Gemini Flash-Lite, else newest Claude Haiku, else a Copilotku Haiku,
+ * else the first model that is not Opus. Never picks an Opus model on its own (too costly for bulk fills).
+ */
 export function defaultModel(models) {
   const lite = models.find((m) => m.provider === 'gemini' && m.id.endsWith('-flash-lite'));
   const haiku = models.find((m) => m.provider === 'claude' && /haiku/i.test(m.id));
   const kHaiku = models.find((m) => m.provider === 'copilotku' && /haiku/i.test(m.id));
-  const first = lite || haiku || kHaiku || models[0];
+  const first = lite || haiku || kHaiku || models.find((m) => !/opus/i.test(m.id + ' ' + (m.label || '')));
   return first ? first.id : null;
 }

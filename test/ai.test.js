@@ -201,6 +201,8 @@ test('listModels: stable Gemini sorted newest first, Claude newest first, errors
   assert.match(errors[0], /^Claude:/);
   assert.equal(defaultModel(models), 'gemini-3.6-flash-lite');
   assert.equal(defaultModel([{ id: 'claude-opus-5-5', provider: 'claude' }, { id: 'claude-haiku-4-5', provider: 'claude' }]), 'claude-haiku-4-5');
+  assert.equal(defaultModel([{ id: 'claude-opus-5-5', provider: 'claude' }, { id: 'claude-sonnet-5-5', provider: 'claude' }]), 'claude-sonnet-5-5');
+  assert.equal(defaultModel([{ id: 'copilotku:Opus-5', label: 'Opus 5', provider: 'copilotku' }]), null); // never Opus on its own
 }));
 
 test('CSP connect-src allows exactly the provider hosts', () => {

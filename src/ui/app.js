@@ -6,6 +6,8 @@ import { collectQueries } from '../core/mquery.js';
 import { buildItems, progress, currentDescription } from '../core/items.js';
 import { normalizeDescription } from '../core/writer.js';
 import { hashText } from '../core/text.js';
+import { combineFiles } from '../core/multifile.js';
+import { host } from './host.js';
 import { $, debounce, fmt } from './dom.js';
 import * as storage from './storage.js';
 import { initInput } from './input-panel.js';
@@ -32,6 +34,8 @@ import { h } from './dom.js';
  * @property {import('../core/mquery.js').MQuery[]} queries  Power Query queries (m partitions + expressions)
  * @property {Map<string, {key:string, originalDesc:string, editable:boolean}>} mByKey  expressions + steps
  * @property {Map<string, any>} refactors  query key → AI refactor result (session only, never written to TMDL)
+ * @property {import('../core/multifile.js').MultiFile|null} multi  set when the text joins many .tmdl files (hosted folder models)
+ * @property {string} note        warning from the host about the input (shown in the summary)
  */
 
 /** Editable entries of the Power Query view: expression descriptions and step descriptions. */
@@ -62,6 +66,8 @@ const app = {
   prefs: storage.loadPrefs(),
   /** shared AI helper (set by the grid) */
   ai: null,
+  /** host app (SIDIK) when embedded, else null */
+  host,
 
   /** @returns {Doc|null} */
   doc() {
@@ -79,13 +85,14 @@ const app = {
 
   /**
    * Parse new sources and replace the current documents.
-   * @param {{name:string, text:string, fromFile:boolean}[]} sources
+   * @param {{name:string, text:string, fromFile:boolean, multi?:any, note?:string}[]} sources
    */
   loadDocs(sources) {
     saveNow.flush();
     this.docs = sources.map((s) => {
-      const parsed = parseTmdl(s.text);
-      const { items, byKey, tables } = buildItems(parsed);
+      const opt = { refTablesOk: !!s.multi };
+      const parsed = parseTmdl(s.text, opt);
+      const { items, byKey, tables } = buildItems(parsed, opt);
       const queries = collectQueries(parsed);
       const hash = hashText(s.text);
       return {
@@ -105,6 +112,8 @@ const app = {
         queries,
         mByKey: buildMIndex(parsed, queries),
         refactors: new Map(),
+        multi: s.multi || null,
+        note: s.note || '',
       };
     });
     this.active = 0;
@@ -250,12 +259,76 @@ const saveNow = debounce(() => {
 }, 500);
 window.addEventListener('beforeunload', () => saveNow.flush());
 
+/**
+ * Hosted: take the model the host has open. Skipped when the text is unchanged, so edits in progress stay.
+ * @returns {boolean} true when a model was loaded (or kept)
+ */
+function loadFromHost(force = false) {
+  let input = null;
+  try {
+    input = host.getInput();
+  } catch (e) {
+    console.error(e);
+  }
+  if (!input || !input.docs || !input.docs.length) {
+    app.docs = [];
+    app.emit('docs');
+    app.updateChrome();
+    app.goto('input');
+    $('#host-empty').hidden = false;
+    return false;
+  }
+  $('#host-empty').hidden = true;
+  const source = input.kind === 'files'
+    ? { ...combineFiles(input.docs), name: `${input.name} (${fmt(input.docs.length)} file)`, fromFile: true }
+    : { text: input.docs[0].text, name: input.name || input.docs[0].path, fromFile: true, multi: null };
+  const cur = app.doc();
+  if (!force && cur && cur.text === source.text) return true;
+  app.loadDocs([{ ...source, note: input.note || '' }]);
+  app.goto(app.doc() && app.doc().parsed.objects.length ? 'edit' : 'input');
+  return true;
+}
+
+function applyHostTheme() {
+  try {
+    document.documentElement.dataset.theme = host.theme() === 'dark' ? 'dark' : 'light';
+  } catch {
+    /* host without theme */
+  }
+}
+
+/** Hosted chrome: no paste step, a close button, the host's theme, and an API for the host. */
+function bootHosted() {
+  document.documentElement.classList.add('hosted');
+  applyHostTheme();
+  $('#tab-input').textContent = '1. Model';
+  $('#panel-input').append(h('div', { class: 'banner info', id: 'host-empty', hidden: true,
+    text: `Belum ada model yang dibuka di ${host.name}. Tutup editor, muat model lewat Load Source, lalu buka Edit Descriptions lagi.` }));
+  $('.topbar-right').append(h('button', {
+    type: 'button', class: 'btn ghost', id: 'host-close', text: '✕ Tutup', title: `Kembali ke ${host.name} (Esc)`,
+    onclick: () => host.close(),
+  }));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]') && !/** @type {HTMLElement} */ (e.target).closest('textarea, input, select')) host.close();
+  });
+  /** Called by the host. */
+  /** @type {any} */ (window).__tmdlEditorApi = {
+    reload: (force) => loadFromHost(!!force),
+    setTheme: applyHostTheme,
+    /** @param {{type?:string, table?:string, name?:string, view?:'empty'}} target */
+    focus: (target) => {
+      if (app.doc() && target) app.emit('focus', target);
+    },
+    flush: () => saveNow.flush(),
+  };
+}
+
 function boot() {
   for (const s of ['input', 'edit', 'output']) {
     $('#tab-' + s).addEventListener('click', () => app.goto(/** @type {any} */ (s)));
   }
   $('#doc-select').addEventListener('change', (e) => app.setActive(Number(/** @type {HTMLSelectElement} */ (e.target).value)));
-  initInput(app, $('#panel-input'));
+  initInput(app, $('#panel-input'), host ? { hosted: { name: host.name, reload: () => loadFromHost(true) } } : {});
   const editPanel = $('#panel-edit');
   const modeBar = h('div', { class: 'mode-bar', role: 'tablist', 'aria-label': 'Jenis deskripsi' },
     h('button', { type: 'button', class: 'mode-btn active', role: 'tab', id: 'mode-objects', dataset: { mode: 'objects' }, text: 'Tabel, kolom & measure' }),
@@ -288,6 +361,10 @@ function boot() {
   initOutput(app, $('#panel-output'));
   app.goto('input');
   app.updateChrome();
+  if (host) {
+    bootHosted();
+    loadFromHost(true);
+  }
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

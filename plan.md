@@ -1,7 +1,7 @@
 # plan.md — TMDL Description Editor
 
 > Dokumen kerja untuk dilanjutkan di Claude Code. Baca seluruh file ini sebelum menulis kode.
-> Status: **Milestone 0–7 selesai** (core, UI, Excel, Saran AI, Power Query (M), refactor M). Yang tersisa: uji Apply
+> Status: **Milestone 0–8 selesai** (Milestone 8 = mode tersemat di SIDIK, §7.8) (core, UI, Excel, Saran AI, Power Query (M), refactor M). Yang tersisa: uji Apply
 > manual deskripsi objek di Power BI Desktop (Milestone 3) dan uji hasil refactor di Power BI (Milestone 7), keduanya oleh
 > pengguna. Lihat §10 dan catatan implementasi di §12.
 
@@ -375,6 +375,20 @@ Validator tidak sekadar menghapus semua baris `///`, karena komentar DAX `///` d
 - Pemeriksaan (peringatan, tidak memblokir): bisa diurai + `let … in`; fungsi konektor dan literal URL/server/path sama; referensi ke query lain tidak hilang; RangeStart/RangeEnd tetap; placeholder sensor dikembalikan. Statistik baris kode (tanpa komentar/baris kosong; baris di string multi-baris dihitung) dan jumlah step.
 - Output: Copy dan Download `.pq` (CRLF).
 
+### 7.8 Mode tersemat di SIDIK (`host.js`, `multifile.js`)
+
+- Host = halaman induk dengan `window.__sidikEditorHost` versi 1: `getInput()`, `getAi()`, `openAiSettings()`, `theme()`,
+  `close()`. Editor memberi host `window.__tmdlEditorApi`: `reload(force)`, `focus(target)`, `setTheme()`, `flush()`.
+  Rencana dan keputusan lengkap: `docs/RENCANA_INTEGRASI_TMDL_EDITOR.md` di repo SIDIK.
+- **Banyak file sebagai satu dokumen:** `combineFiles` menyisipkan baris `//@@tmdl-editor:file N@@` (kolom 0) sebelum
+  tiap file. Parser menutup tabel di baris itu dan tidak pernah menganggapnya deskripsi (`///`); writer tidak pernah
+  menyentuhnya (hanya `///` dan `//` step yang selalu terindentasi). `splitFiles` memecah kembali dan menolak teks yang
+  penandanya hilang/tertukar. Teks dinormalkan ke LF (SIDIK sudah menormalkan input-nya).
+- Opsi `refTablesOk` (parser + `buildItems`): `ref table X` di `model.tmdl` PBIP di samping `table X` tidak dihitung
+  duplikat dan tidak memunculkan peringatan. Perilaku script tetap seperti semula bila opsi tidak dipakai.
+- `defaultModel` tidak pernah memilih model Opus (juga di editor mandiri).
+- Clipboard di `file://`: iframe butuh `allow="clipboard-write *"` (tanpa wildcard diblokir permissions policy).
+
 ---
 
 ## 8. Spesifikasi UI
@@ -523,6 +537,14 @@ Kerjakan berurutan. Centang `[x]` setelah selesai dan test hijau.
 - [x] `refactor.js` (prompt tertanam, aturan pengaman, parsing JSON/markdown, analisis), pilihan bahasa ID/EN
 - [x] Sub-tab "Hasil refactor", Copy / Download .pq / Refactor ulang, statistik sebelum → sesudah
 - [ ] Uji hasil refactor di Power BI (tempel, refresh, bandingkan data). **Perlu dilakukan pengguna**
+
+### Milestone 8 — Mode tersemat di SIDIK
+- [x] `host.js`: deteksi host, input dari host, tombol Tutup/Esc, tema host, `__tmdlEditorApi`
+- [x] `multifile.js` + opsi `refTablesOk`; output ZIP file yang berubah; diff per file
+- [x] *Opsi AI editor*: key dari host (dibaca live), model sendiri, default tanpa Opus
+- [x] `focus()` untuk jalan pintas Details/Checks SIDIK
+- [x] Test unit (`multifile.test.js`, `defaultModel`) dan E2E di SIDIK (`file://` dan `http://127.0.0.1`)
+- [ ] Uji di `sidik_online.exe` (WebView2) dan Copilotku dengan key asli. **Perlu dilakukan pengguna**
 
 ### Backlog v2
 Lihat §3. Jangan dikerjakan tanpa konfirmasi. Ide yang pernah disebut tapi belum diminta: estimasi biaya AI, mode folder PBIP, export Excel untuk deskripsi step M.

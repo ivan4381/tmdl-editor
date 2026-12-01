@@ -102,7 +102,12 @@ function dedent(lines) {
  * @param {string} raw full text (BOM / CRLF allowed)
  * @returns {ParseResult}
  */
-export function parseTmdl(raw) {
+/**
+ * @param {string} raw
+ * @param {{refTablesOk?:boolean}} [opt]  refTablesOk: a `ref table X` next to the full `table X` is
+ *   normal (PBIP model.tmdl lists every table that way), so it does not count as a duplicate.
+ */
+export function parseTmdl(raw, opt = {}) {
   const { lines, eol, hasBom, trailingNewline, mixedEol } = splitText(raw);
   const unit = measureIndent(lines);
   /** @type {TmdlObject[]} */
@@ -339,6 +344,7 @@ export function parseTmdl(raw) {
 
   const seen = new Map();
   for (const o of objects) {
+    if (opt.refTablesOk && o.type === 'table' && !o.editable) continue;
     const prev = seen.get(o.key);
     if (prev) {
       if (!prev.warned) {

@@ -27,8 +27,11 @@ async function readFileKeepBom(file) {
 /**
  * @param {any} app
  * @param {HTMLElement} root
+ * @param {{hosted?:{name:string, reload:()=>void}}} [opt]  hosted: the model comes from the host app
  */
-export function initInput(app, root) {
+export function initInput(app, root, opt = {}) {
+  if (opt.hosted) return initHostedInput(app, root, opt.hosted);
+  initSummary(app, root);
   /** @type {{name:string, text:string}[]} */
   let files = [];
 
@@ -43,7 +46,6 @@ export function initInput(app, root) {
   }));
   const fileInput = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.tmdl,text/plain', multiple: true, hidden: true }));
   const chips = h('div', { class: 'chips' });
-  const summary = h('div', { class: 'summary', id: 'input-summary' });
   const parseBtn = h('button', { class: 'btn primary', type: 'button', id: 'parse-btn', text: 'Parse' });
   const clearBtn = h('button', { class: 'btn ghost', type: 'button', text: 'Kosongkan' });
 
@@ -63,9 +65,9 @@ export function initInput(app, root) {
         fileInput,
         chips,
         h('div', { class: 'actions' }, parseBtn, clearBtn)),
-      summary,
     ),
   );
+  root.append(root.__summary);
 
   function renderChips() {
     clear(chips);
@@ -154,6 +156,25 @@ export function initInput(app, root) {
       parseBtn.click();
     }
   });
+}
+
+/** Hosted: no paste box; the model is taken from the host and can be reloaded. */
+function initHostedInput(app, root, hosted) {
+  const info = h('div', { class: 'card' },
+    h('div', { class: 'card-head' },
+      h('h1', { text: 'Model dari ' + hosted.name }),
+      h('p', { class: 'muted', text: `Editor memakai model yang sedang dibuka di ${hosted.name}. Perubahan deskripsi tidak mengubah model di ${hosted.name}; hasilnya diambil dari langkah Output.` })),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', id: 'host-reload', text: 'Muat ulang dari ' + hosted.name, onclick: () => hosted.reload() })));
+  root.append(info);
+  initSummary(app, root);
+  root.append(root.__summary);
+}
+
+/** Summary cards (counts, warnings, draft offer) under the input card. */
+function initSummary(app, root) {
+  const summary = h('div', { class: 'summary', id: 'input-summary' });
+  root.__summary = summary;
 
   function renderSummary() {
     clear(summary);
@@ -165,13 +186,15 @@ export function initInput(app, root) {
       const card = h('div', { class: 'card summary-card' },
         h('div', { class: 'summary-title' },
           h('strong', { text: doc.name }),
+          doc.multi ? h('span', { class: 'tag', text: fmt(doc.multi.files.length) + ' file' }) : null,
           doc.parsed.hasModel && doc.parsed.hasCreateOrReplace ? h('span', { class: 'tag warn', text: 'script seluruh model' }) : null,
           doc.parsed.hasBom ? h('span', { class: 'tag', text: 'BOM' }) : null,
-          h('span', { class: 'tag', text: doc.parsed.eol === '\r\n' ? 'CRLF' : 'LF' }),
-          h('span', { class: 'tag', text: fmt(doc.parsed.lines.length) + ' baris' })),
+          doc.multi ? null : h('span', { class: 'tag', text: doc.parsed.eol === '\r\n' ? 'CRLF' : 'LF' }),
+          doc.multi ? null : h('span', { class: 'tag', text: fmt(doc.parsed.lines.length) + ' baris' })),
         h('p', { class: 'summary-counts' },
           `${fmt(c.table)} tabel, ${fmt(c.column)} kolom, ${fmt(c.measure)} measure, ${fmt(c.withDesc)} deskripsi sudah ada` + (c.mQueries ? ` · ${fmt(c.mQueries)} query Power Query` : '')),
       );
+      if (doc.note) card.append(h('div', { class: 'banner warn', text: doc.note }));
       if (doc.parsed.warnings.length) {
         card.append(h('ul', { class: 'warnings' },
           doc.parsed.warnings.map((w) => h('li', null, w.line ? `Baris ${w.line + 1}: ` : '', w.message))));

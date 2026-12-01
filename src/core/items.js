@@ -29,9 +29,10 @@ import { normalizeDescription } from './writer.js';
 
 /**
  * @param {import('./parser.js').ParseResult} parsed
+ * @param {{refTablesOk?:boolean}} [opt]  refTablesOk: `ref table X` lines do not count as occurrences
  * @returns {{items:EditorItem[], byKey:Map<string,EditorItem>, tables:TableGroup[]}}
  */
-export function buildItems(parsed) {
+export function buildItems(parsed, opt = {}) {
   /** @type {Map<string, EditorItem>} */
   const byKey = new Map();
   /** @type {EditorItem[]} */
@@ -67,12 +68,15 @@ export function buildItems(parsed) {
       if (o.type === 'table') g.items.unshift(it);
       else g.items.push(it);
     } else {
-      it.occurrences++;
+      const isRef = (o2) => o2.type === 'table' && !o2.editable;
+      if (!(opt.refTablesOk && (isRef(o) || (it.occurrences === 1 && !it.editable && it.type === 'table')))) it.occurrences++;
       if (o.editable && !it.editable) {
         it.editable = true;
         it.originalDesc = o.originalDesc;
+        if (opt.refTablesOk) it.line = o.declLine + 1;
       }
       if (!it.dataType && o.dataType) it.dataType = o.dataType;
+      if (!it.dataCategory && o.dataCategory) it.dataCategory = o.dataCategory;
       if (!it.expression && o.expression) it.expression = o.expression;
       it.isHidden = it.isHidden || o.isHidden;
     }

@@ -31,7 +31,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1218;
     --surface: #171b23;
     --surface-2: #1e232d;
@@ -59,6 +59,35 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     color-scheme: dark;
   }
+}
+/* Explicit theme (set by a host app such as SIDIK); wins over the system preference. */
+:root[data-theme="dark"] {
+  --bg: #0f1218;
+  --surface: #171b23;
+  --surface-2: #1e232d;
+  --border: #2c3340;
+  --border-strong: #5d6878;
+  --text: #e6e9ef;
+  --muted: #9aa4b2;
+  --accent: #7aa2ff;
+  --accent-contrast: #0b1020;
+  --accent-soft: #1d2a4a;
+  --ok: #4cc38a;
+  --ok-soft: #12291e;
+  --warn: #f0b44c;
+  --warn-soft: #2e2412;
+  --error: #ff7a6e;
+  --error-soft: #34171a;
+  --changed: #f0b44c;
+  --add-bg: #11291c;
+  --del-bg: #351a1c;
+  --t-table: #b69cff;
+  --t-column: #5ccfe6;
+  --t-measure: #ffa860;
+  --code-comment: #7ee787;
+  --on-status: #0b1020;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -397,3 +426,9 @@ pre.rf-code { margin: 0; font: 12.5px/1.5 var(--mono); background: var(--surface
 pre.expr .m-comment { opacity: 1; }
 /* queries that are not loaded to the model (Enable load off) */
 .side-item.not-loaded .side-name { font-style: italic; }
+
+/* ---------- hosted (embedded in SIDIK) ---------- */
+.hunk-file { padding: 4px 10px; background: var(--surface-2); color: var(--muted); border-bottom: 1px solid var(--border); }
+.host-keys { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.host-keys li.ok { color: var(--ok); }
+.host-keys li.none { color: var(--muted); }

@@ -40,7 +40,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1218;
     --surface: #171b23;
     --surface-2: #1e232d;
@@ -68,6 +68,35 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     color-scheme: dark;
   }
+}
+/* Explicit theme (set by a host app such as SIDIK); wins over the system preference. */
+:root[data-theme="dark"] {
+  --bg: #0f1218;
+  --surface: #171b23;
+  --surface-2: #1e232d;
+  --border: #2c3340;
+  --border-strong: #5d6878;
+  --text: #e6e9ef;
+  --muted: #9aa4b2;
+  --accent: #7aa2ff;
+  --accent-contrast: #0b1020;
+  --accent-soft: #1d2a4a;
+  --ok: #4cc38a;
+  --ok-soft: #12291e;
+  --warn: #f0b44c;
+  --warn-soft: #2e2412;
+  --error: #ff7a6e;
+  --error-soft: #34171a;
+  --changed: #f0b44c;
+  --add-bg: #11291c;
+  --del-bg: #351a1c;
+  --t-table: #b69cff;
+  --t-column: #5ccfe6;
+  --t-measure: #ffa860;
+  --code-comment: #7ee787;
+  --on-status: #0b1020;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -407,6 +436,12 @@ pre.expr .m-comment { opacity: 1; }
 /* queries that are not loaded to the model (Enable load off) */
 .side-item.not-loaded .side-name { font-style: italic; }
 
+/* ---------- hosted (embedded in SIDIK) ---------- */
+.hunk-file { padding: 4px 10px; background: var(--surface-2); color: var(--muted); border-bottom: 1px solid var(--border); }
+.host-keys { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.host-keys li.ok { color: var(--ok); }
+.host-keys li.none { color: var(--muted); }
+
 </style>
 </head>
 <body>
@@ -707,7 +742,12 @@ function dedent(lines) {
  * @param {string} raw full text (BOM / CRLF allowed)
  * @returns {ParseResult}
  */
-function parseTmdl(raw) {
+/**
+ * @param {string} raw
+ * @param {{refTablesOk?:boolean}} [opt]  refTablesOk: a `ref table X` next to the full `table X` is
+ *   normal (PBIP model.tmdl lists every table that way), so it does not count as a duplicate.
+ */
+function parseTmdl(raw, opt = {}) {
   const { lines, eol, hasBom, trailingNewline, mixedEol } = splitText(raw);
   const unit = measureIndent(lines);
   /** @type {TmdlObject[]} */
@@ -944,6 +984,7 @@ function parseTmdl(raw) {
 
   const seen = new Map();
   for (const o of objects) {
+    if (opt.refTablesOk && o.type === 'table' && !o.editable) continue;
     const prev = seen.get(o.key);
     if (prev) {
       if (!prev.warned) {
@@ -1387,9 +1428,10 @@ const { normalizeDescription } = __req("core/writer.js");
 
 /**
  * @param {import('./parser.js').ParseResult} parsed
+ * @param {{refTablesOk?:boolean}} [opt]  refTablesOk: `ref table X` lines do not count as occurrences
  * @returns {{items:EditorItem[], byKey:Map<string,EditorItem>, tables:TableGroup[]}}
  */
-function buildItems(parsed) {
+function buildItems(parsed, opt = {}) {
   /** @type {Map<string, EditorItem>} */
   const byKey = new Map();
   /** @type {EditorItem[]} */
@@ -1425,12 +1467,15 @@ function buildItems(parsed) {
       if (o.type === 'table') g.items.unshift(it);
       else g.items.push(it);
     } else {
-      it.occurrences++;
+      const isRef = (o2) => o2.type === 'table' && !o2.editable;
+      if (!(opt.refTablesOk && (isRef(o) || (it.occurrences === 1 && !it.editable && it.type === 'table')))) it.occurrences++;
       if (o.editable && !it.editable) {
         it.editable = true;
         it.originalDesc = o.originalDesc;
+        if (opt.refTablesOk) it.line = o.declLine + 1;
       }
       if (!it.dataType && o.dataType) it.dataType = o.dataType;
+      if (!it.dataCategory && o.dataCategory) it.dataCategory = o.dataCategory;
       if (!it.expression && o.expression) it.expression = o.expression;
       it.isHidden = it.isHidden || o.isHidden;
     }
@@ -1492,6 +1537,163 @@ function summarize(parsed) {
 }
 
 exports.buildItems = buildItems; exports.currentDescription = currentDescription; exports.itemStatus = itemStatus; exports.progress = progress; exports.summarize = summarize;
+});
+
+__def("core/multifile.js", function (exports) {
+// Many .tmdl files (PBIP / pbi-tools folder) edited as one document.
+//
+// The files are joined with a marker line before each file. A marker sits at
+// column 0 and is a `//` comment, so the parser closes any open table there
+// and never takes it for a description (`///`). The writer only touches
+// `///` lines and step `//` lines (always indented), so markers pass through
+// unchanged and the output can be split back into the original files.
+
+const MARK_RE = /^\/\/@@tmdl-editor:file (\d+)@@$/;
+const mark = (i) => `//@@tmdl-editor:file ${i}@@`;
+
+/**
+ * @typedef {Object} MultiFile
+ * @property {{path:string, trailingNewline:boolean}[]} files
+ */
+
+/**
+ * @param {{path:string, text:string}[]} files  LF text (CRLF is normalised to LF)
+ * @returns {{text:string, multi:MultiFile}}
+ */
+function combineFiles(files) {
+  const parts = [];
+  const meta = [];
+  files.forEach((f, i) => {
+    let t = String(f.text).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    const trailingNewline = t.endsWith('\n');
+    if (trailingNewline) t = t.slice(0, -1);
+    meta.push({ path: f.path, trailingNewline });
+    parts.push(mark(i), t);
+  });
+  return { text: parts.join('\n') + '\n', multi: { files: meta } };
+}
+
+/** True for a marker line (used to hide markers in the diff). */
+function isFileMarker(line) {
+  return MARK_RE.test(line);
+}
+
+/** Index of the file a marker line opens, or -1. */
+function markerIndex(line) {
+  const m = MARK_RE.exec(line);
+  return m ? Number(m[1]) : -1;
+}
+
+/**
+ * Split a combined (possibly edited) text back into files.
+ * @param {string} text
+ * @param {MultiFile} multi
+ * @returns {{path:string, text:string}[]}
+ */
+function splitFiles(text, multi) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  /** @type {string[][]} */
+  const bodies = multi.files.map(() => []);
+  let cur = -1;
+  let expect = 0;
+  for (const line of lines) {
+    const i = markerIndex(line);
+    if (i >= 0) {
+      if (i !== expect) throw new Error(`Penanda file ke-${expect + 1} hilang atau tertukar.`);
+      cur = i;
+      expect++;
+      continue;
+    }
+    if (cur < 0) throw new Error('Teks sebelum penanda file pertama.');
+    bodies[cur].push(line);
+  }
+  if (expect !== multi.files.length) throw new Error(`Hanya ${expect} dari ${multi.files.length} penanda file yang ditemukan.`);
+  return multi.files.map((f, i) => ({ path: f.path, text: bodies[i].join('\n') + (f.trailingNewline ? '\n' : '') }));
+}
+
+/**
+ * Files whose text differs between two combined texts.
+ * @returns {{path:string, text:string}[]}  changed files with their new text
+ */
+function changedFiles(originalText, outputText, multi) {
+  const a = splitFiles(originalText, multi);
+  const b = splitFiles(outputText, multi);
+  return b.filter((f, i) => f.text !== a[i].text);
+}
+
+/**
+ * Per line of a combined text: the file it belongs to and its 1-based line in that file
+ * (0 for marker lines). Used to show file-relative line numbers in the diff.
+ * @param {string[]} lines
+ * @returns {{file:number, line:number}[]}
+ */
+function lineMap(lines) {
+  const out = [];
+  let file = -1;
+  let n = 0;
+  for (const l of lines) {
+    const i = markerIndex(l);
+    if (i >= 0) {
+      file = i;
+      n = 0;
+      out.push({ file, line: 0 });
+    } else {
+      out.push({ file, line: ++n });
+    }
+  }
+  return out;
+}
+
+exports.combineFiles = combineFiles; exports.isFileMarker = isFileMarker; exports.markerIndex = markerIndex; exports.splitFiles = splitFiles; exports.changedFiles = changedFiles; exports.lineMap = lineMap;
+});
+
+__def("ui/host.js", function (exports) {
+// Hosted mode: the editor runs inside another app (SIDIK) in an <iframe srcdoc>.
+// The host exposes `window.__sidikEditorHost` (contract v1, see the SIDIK repo
+// docs/RENCANA_INTEGRASI_TMDL_EDITOR.md §3.3). Standalone pages have no host and
+// every caller falls back to the normal behaviour.
+
+/**
+ * @typedef {Object} HostInput
+ * @property {'script'|'files'} kind
+ * @property {string} name      model name
+ * @property {string} source    where the host got it (Clipboard, TMDL, Folder, Fabric · GCS, …)
+ * @property {{path:string, text:string}[]} docs
+ * @property {string=} note     shown above the editor (e.g. "script reconstructed")
+ */
+
+/**
+ * @typedef {Object} HostAi
+ * @property {{gemini?:string, claude?:string, copilotku?:string}} keys
+ * @property {string=} active   provider selected in the host's own AI settings
+ */
+
+/**
+ * @typedef {Object} EditorHost
+ * @property {number} version
+ * @property {string} name
+ * @property {() => HostInput|null} getInput
+ * @property {() => HostAi} getAi
+ * @property {() => void} openAiSettings
+ * @property {() => ('light'|'dark')} theme
+ * @property {() => void} close
+ */
+
+/** @returns {EditorHost|null} */
+function getHost() {
+  try {
+    if (window.parent === window) return null;
+    const h = /** @type {any} */ (window.parent).__sidikEditorHost;
+    return h && h.version === 1 ? h : null;
+  } catch {
+    return null; // cross-origin parent: not our host
+  }
+}
+
+const host = getHost();
+
+exports.getHost = getHost; exports.host = host;
 });
 
 __def("ui/dom.js", function (exports) {
@@ -1817,8 +2019,11 @@ async function readFileKeepBom(file) {
 /**
  * @param {any} app
  * @param {HTMLElement} root
+ * @param {{hosted?:{name:string, reload:()=>void}}} [opt]  hosted: the model comes from the host app
  */
-function initInput(app, root) {
+function initInput(app, root, opt = {}) {
+  if (opt.hosted) return initHostedInput(app, root, opt.hosted);
+  initSummary(app, root);
   /** @type {{name:string, text:string}[]} */
   let files = [];
 
@@ -1833,7 +2038,6 @@ function initInput(app, root) {
   }));
   const fileInput = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.tmdl,text/plain', multiple: true, hidden: true }));
   const chips = h('div', { class: 'chips' });
-  const summary = h('div', { class: 'summary', id: 'input-summary' });
   const parseBtn = h('button', { class: 'btn primary', type: 'button', id: 'parse-btn', text: 'Parse' });
   const clearBtn = h('button', { class: 'btn ghost', type: 'button', text: 'Kosongkan' });
 
@@ -1853,9 +2057,9 @@ function initInput(app, root) {
         fileInput,
         chips,
         h('div', { class: 'actions' }, parseBtn, clearBtn)),
-      summary,
     ),
   );
+  root.append(root.__summary);
 
   function renderChips() {
     clear(chips);
@@ -1944,6 +2148,25 @@ function initInput(app, root) {
       parseBtn.click();
     }
   });
+}
+
+/** Hosted: no paste box; the model is taken from the host and can be reloaded. */
+function initHostedInput(app, root, hosted) {
+  const info = h('div', { class: 'card' },
+    h('div', { class: 'card-head' },
+      h('h1', { text: 'Model dari ' + hosted.name }),
+      h('p', { class: 'muted', text: `Editor memakai model yang sedang dibuka di ${hosted.name}. Perubahan deskripsi tidak mengubah model di ${hosted.name}; hasilnya diambil dari langkah Output.` })),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', id: 'host-reload', text: 'Muat ulang dari ' + hosted.name, onclick: () => hosted.reload() })));
+  root.append(info);
+  initSummary(app, root);
+  root.append(root.__summary);
+}
+
+/** Summary cards (counts, warnings, draft offer) under the input card. */
+function initSummary(app, root) {
+  const summary = h('div', { class: 'summary', id: 'input-summary' });
+  root.__summary = summary;
 
   function renderSummary() {
     clear(summary);
@@ -1955,13 +2178,15 @@ function initInput(app, root) {
       const card = h('div', { class: 'card summary-card' },
         h('div', { class: 'summary-title' },
           h('strong', { text: doc.name }),
+          doc.multi ? h('span', { class: 'tag', text: fmt(doc.multi.files.length) + ' file' }) : null,
           doc.parsed.hasModel && doc.parsed.hasCreateOrReplace ? h('span', { class: 'tag warn', text: 'script seluruh model' }) : null,
           doc.parsed.hasBom ? h('span', { class: 'tag', text: 'BOM' }) : null,
-          h('span', { class: 'tag', text: doc.parsed.eol === '\r\n' ? 'CRLF' : 'LF' }),
-          h('span', { class: 'tag', text: fmt(doc.parsed.lines.length) + ' baris' })),
+          doc.multi ? null : h('span', { class: 'tag', text: doc.parsed.eol === '\r\n' ? 'CRLF' : 'LF' }),
+          doc.multi ? null : h('span', { class: 'tag', text: fmt(doc.parsed.lines.length) + ' baris' })),
         h('p', { class: 'summary-counts' },
           `${fmt(c.table)} tabel, ${fmt(c.column)} kolom, ${fmt(c.measure)} measure, ${fmt(c.withDesc)} deskripsi sudah ada` + (c.mQueries ? ` · ${fmt(c.mQueries)} query Power Query` : '')),
       );
+      if (doc.note) card.append(h('div', { class: 'banner warn', text: doc.note }));
       if (doc.parsed.warnings.length) {
         card.append(h('ul', { class: 'warnings' },
           doc.parsed.warnings.map((w) => h('li', null, w.line ? `Baris ${w.line + 1}: ` : '', w.message))));
@@ -3116,12 +3341,15 @@ async function listModels(keys, signal) {
   return { models, errors };
 }
 
-/** Cheapest sensible default: newest Gemini Flash-Lite, else newest Claude Haiku, else a Copilotku Haiku, else the first model. */
+/**
+ * Cheapest sensible default: newest Gemini Flash-Lite, else newest Claude Haiku, else a Copilotku Haiku,
+ * else the first model that is not Opus. Never picks an Opus model on its own (too costly for bulk fills).
+ */
 function defaultModel(models) {
   const lite = models.find((m) => m.provider === 'gemini' && m.id.endsWith('-flash-lite'));
   const haiku = models.find((m) => m.provider === 'claude' && /haiku/i.test(m.id));
   const kHaiku = models.find((m) => m.provider === 'copilotku' && /haiku/i.test(m.id));
-  const first = lite || haiku || kHaiku || models[0];
+  const first = lite || haiku || kHaiku || models.find((m) => !/opus/i.test(m.id + ' ' + (m.label || '')));
   return first ? first.id : null;
 }
 
@@ -3764,6 +3992,21 @@ function initAi(app, ctx) {
     /** token usage since the page was opened */
     usage: { input: 0, output: 0, requests: 0 },
   };
+  const host = app.host;
+  if (host) {
+    // Hosted: the keys live in the host's AI settings and are read on every call, so a key changed
+    // there applies here at once. The editor keeps only its own model, language, context and consent.
+    Object.defineProperty(ai, 'keys', {
+      get: () => {
+        try {
+          const k = host.getAi().keys || {};
+          return { gemini: k.gemini || undefined, claude: k.claude || undefined, copilotku: k.copilotku || undefined };
+        } catch {
+          return {};
+        }
+      },
+    });
+  }
 
   // Keep the shared dialog open while a bulk run is in progress.
   const dlg = /** @type {HTMLDialogElement} */ ($('#modal'));
@@ -3795,6 +4038,7 @@ function initAi(app, ctx) {
 
   // ---------- settings ----------
   function openSettings(onSaved) {
+    if (host) return openHostedSettings(onSaved);
     openModal('Pengaturan AI', (close) => {
       const consent = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-consent' }));
       consent.checked = ai.consent;
@@ -3912,6 +4156,125 @@ function initAi(app, ctx) {
         err,
         ai.usage.requests ? h('p', { class: 'muted small', id: 'ai-session-usage' },
           `Pemakaian token sejak halaman dibuka: ${formatUsage(ai.usage)} · ${fmt(ai.usage.requests)} permintaan`) : '',
+        h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })),
+      ];
+    });
+  }
+
+  /** Hosted settings: keys come from the host; the editor picks its own model (default: not Opus). */
+  function openHostedSettings(onSaved) {
+    openModal('Opsi AI editor', (close) => {
+      const consent = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-consent' }));
+      consent.checked = ai.consent;
+      const modelSel = /** @type {HTMLSelectElement} */ (h('select', { id: 'ai-model' }));
+      const modelInfo = h('span', { class: 'muted small' });
+      const loadBtn = h('button', { type: 'button', class: 'btn small', id: 'ai-load-models', text: 'Muat daftar model' });
+      const lang = /** @type {HTMLSelectElement} */ (h('select', { id: 'ai-lang' },
+        h('option', { value: 'id', text: 'Bahasa Indonesia' }),
+        h('option', { value: 'en', text: 'English' })));
+      lang.value = ai.lang;
+      const context = /** @type {HTMLTextAreaElement} */ (h('textarea', {
+        id: 'ai-context', class: 'tpl', rows: 3,
+        placeholder: 'Opsional. Contoh: Model monitoring penyaluran LPG dari terminal ke SPBE. MOR = Marketing Operation Region.',
+      }));
+      context.value = ai.context;
+      const maskM = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-mask-m' }));
+      maskM.checked = ai.maskM;
+      const err = h('div', { class: 'banner error', hidden: true });
+      const showErr = (msg) => {
+        err.textContent = msg;
+        err.hidden = false;
+      };
+      const keys = ai.keys;
+      const keyList = h('ul', { class: 'host-keys' }, ['gemini', 'claude', 'copilotku'].map((p) => h('li', { class: keys[p] ? 'ok' : 'none' },
+        h('span', { 'aria-hidden': 'true', text: keys[p] ? '✓ ' : '— ' }), PROVIDER_NAME[p], h('span', { class: 'sr-only', text: keys[p] ? ': key tersedia' : ': belum ada key' }))));
+
+      let current = ai.models.filter((m) => keys[m.provider]);
+      const fillModels = (models, selected) => {
+        current = models;
+        clear(modelSel);
+        if (!models.length) {
+          modelSel.append(h('option', { value: '', text: hasKey() ? 'Klik "Muat daftar model"' : `Atur API key di ${host.name} dulu` }));
+          return;
+        }
+        for (const [prov, label] of [['gemini', 'Google Gemini'], ['claude', 'Anthropic Claude'], ['copilotku', 'Copilotku']]) {
+          const list = models.filter((m) => m.provider === prov);
+          if (!list.length) continue;
+          modelSel.append(h('optgroup', { label }, list.map((m) => h('option', { value: m.id, title: m.id, text: `${m.label} (${PROVIDER_NAME[m.provider] || m.provider})` }))));
+        }
+        modelSel.value = models.some((m) => m.id === selected) ? selected : defaultModel(models) || '';
+      };
+      fillModels(current, ai.model);
+      const load = async () => {
+        if (!hasKey()) {
+          showErr(`Belum ada API key. Isi key Gemini, Claude, atau Copilotku di ${host.name} (Ask AI → AI settings).`);
+          return null;
+        }
+        err.hidden = true;
+        loadBtn.disabled = true;
+        modelInfo.textContent = 'Memuat model…';
+        try {
+          const { models, errors } = await listModels(ai.keys);
+          fillModels(models, modelSel.value || ai.model);
+          modelInfo.textContent = models.length ? `${fmt(models.length)} model tersedia.` : '';
+          if (errors.length) showErr(errors.join(' '));
+          return models;
+        } finally {
+          loadBtn.disabled = false;
+        }
+      };
+      loadBtn.addEventListener('click', () => {
+        load();
+      });
+      if (!current.length && hasKey()) load();
+
+      const saveBtn = h('button', { type: 'button', class: 'btn primary', id: 'ai-save', text: 'Simpan' });
+      saveBtn.addEventListener('click', async () => {
+        if (!consent.checked) {
+          showErr('Centang persetujuan pengiriman data dulu untuk memakai fitur AI.');
+          return;
+        }
+        let models = current;
+        if (!models.length) {
+          const loaded = await load();
+          if (!loaded || !loaded.length) return;
+          models = loaded;
+        }
+        const model = modelSel.value;
+        if (!model) {
+          showErr('Pilih model.');
+          return;
+        }
+        if (!ai.keys[providerOf(model)]) {
+          showErr(`Model ${model} butuh API key ${PROVIDER_NAME[providerOf(model)]} di ${host.name}.`);
+          return;
+        }
+        Object.assign(ai, { models, model, lang: /** @type {any} */ (lang.value), context: context.value, maskM: maskM.checked, consent: true });
+        app.savePrefs({ aiModels: models, aiModel: model, aiLang: ai.lang, aiContext: ai.context, aiMaskM: ai.maskM, aiConsent: true });
+        close();
+        toast('Opsi AI disimpan · ' + modelLabel(), 'ok');
+        app.emit('aisettings');
+        if (onSaved) onSaved();
+      });
+
+      return [
+        h('div', { class: 'banner info' },
+          h('strong', { text: `API key diambil dari ${host.name}. ` }),
+          `Key diatur di ${host.name} (Ask AI → AI settings) dan langsung berlaku di sini. Model untuk editor dipilih terpisah dari model Ask AI.`),
+        h('div', { class: 'field' }, h('span', { text: `Key yang tersedia di ${host.name}` }), keyList,
+          h('button', { type: 'button', class: 'link-btn', id: 'ai-open-host-settings', text: `Atur key di ${host.name} →`, onclick: () => { close(); host.openAiSettings(); } })),
+        h('div', { class: 'banner warn ai-notice' },
+          h('strong', { text: 'Data akan dikirim ke penyedia AI. ' }),
+          'Saat Anda menekan ✨ atau 🛠, nama tabel/kolom/measure, ekspresi DAX/M, deskripsi yang sudah ada, dan konteks bisnis untuk objek tersebut dikirim ke Google (Gemini), Anthropic (Claude), atau Copilotku (lewat proxy Cloudflare Worker yang hanya meneruskan). ',
+          'Untuk Power Query, kode M query yang diminta ikut dikirim (gunakan opsi sensor di bawah). Sisa model tidak pernah dikirim.'),
+        h('label', { class: 'check', for: 'ai-consent' }, consent, ' Saya mengerti dan setuju data objek dikirim ke penyedia AI yang saya pilih'),
+        h('div', { class: 'field' }, h('span', { text: 'Model untuk editor' }), h('div', { class: 'row-inline' }, modelSel, loadBtn), modelInfo),
+        h('label', { class: 'field' }, h('span', { text: 'Bahasa deskripsi' }), lang),
+        h('label', { class: 'check', for: 'ai-mask-m' }, maskM, ' Sensor URL, server, path, dan email di kode M sebelum dikirim (diganti placeholder seperti <URL_1>)'),
+        h('label', { class: 'field' }, h('span', { text: 'Konteks bisnis (opsional, ikut dikirim)' }), context),
+        err,
+        ai.usage.requests ? h('p', { class: 'muted small', id: 'ai-session-usage' },
+          `Pemakaian token sejak editor dibuka: ${formatUsage(ai.usage)} · ${fmt(ai.usage.requests)} permintaan`) : '',
         h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })),
       ];
     });
@@ -4673,7 +5036,7 @@ __def("ui/grid.js", function (exports) {
 const { itemStatus, progress } = __req("core/items.js");
 const { normalizeDescription } = __req("core/writer.js");
 const { truncate } = __req("core/text.js");
-const { h, $, clear, autoGrow, fmt } = __req("ui/dom.js");
+const { h, $, clear, autoGrow, fmt, toast } = __req("ui/dom.js");
 const { initTools } = __req("ui/tools.js");
 const { initAi } = __req("ui/ai.js");
 const { TABLE_GROUPS, classifyTable, tableInfo } = __req("core/classify.js");
@@ -5279,6 +5642,48 @@ function initGrid(app, root) {
   app.on('bulk', () => {
     if (app.step === 'edit' && app.editMode === 'objects') renderAll();
   });
+  // Jump to one object (host shortcut "Edit" in SIDIK) or to every empty description.
+  app.on('focus', (/** @type {{type?:string, table?:string, name?:string, view?:string}} */ t) => {
+    const d = doc();
+    if (!d || (t.view !== 'empty' && !['table', 'column', 'measure'].includes(String(t.type)))) return;
+    let key = '';
+    ui.search = '';
+    search.value = '';
+    ui.typeFilter = 'all';
+    if (t.view === 'empty') {
+      ui.view = { kind: 'empty' };
+      ui.filter = 'all';
+      ui.page = 0;
+    } else {
+      key = `${t.type}|${t.table}|${t.name}`.toLowerCase();
+      const it = d.byKey.get(key);
+      if (!it) {
+        toast(`Objek ${t.table}${t.type === 'table' ? '' : ' › ' + t.name} tidak ditemukan di editor.`, 'error');
+        return;
+      }
+      ui.view = { kind: 'table', table: it.table.toLowerCase() };
+      ui.filter = 'all';
+      if (it.isHidden && ui.hideHidden) {
+        ui.hideHidden = false;
+        hideHiddenCb.checked = false;
+      }
+      const idx = viewItems().findIndex((i) => i.key === key);
+      ui.page = idx > 0 ? Math.floor(idx / ui.pageSize) : 0;
+    }
+    markFilter();
+    markType();
+    app.goto('edit');
+    app.setEditMode('objects');
+    renderAll();
+    if (key) {
+      const row = ui.rows.get(key);
+      if (row) {
+        row.scrollIntoView({ block: 'center' });
+        const ta = row.querySelector('textarea');
+        if (ta) /** @type {HTMLElement} */ (ta).focus({ preventScroll: true });
+      }
+    }
+  });
 }
 
 exports.initGrid = initGrid;
@@ -5582,6 +5987,8 @@ const { splitText, truncate, BOM } = __req("core/text.js");
 const { progress } = __req("core/items.js");
 const { h, clear, toast, downloadText, copyText, fmt } = __req("ui/dom.js");
 const { baseName } = __req("ui/tools.js");
+const { changedFiles, lineMap, markerIndex } = __req("core/multifile.js");
+const { buildZip } = __req("core/zip.js");
 
 const DIFF_LINE_MAX = 2000;
 const MAX_HUNKS = 300;
@@ -5627,6 +6034,12 @@ function initOutput(app, root) {
           e.expected !== undefined ? h('div', { class: 'mono small' }, 'diharapkan: ', truncate(e.expected, 300)) : null,
           e.actual !== undefined ? h('div', { class: 'mono small' }, 'didapat: ', truncate(e.actual, 300)) : null))));
 
+    if (doc.multi) {
+      body.append(multiCard(doc, output, validation, status));
+      body.append(diffView(doc.text, output, doc.multi));
+      return;
+    }
+
     const copyBtn = h('button', {
       type: 'button', class: 'btn primary', id: 'copy-btn', disabled: !validation.ok, text: 'Copy to clipboard',
       onclick: async () => {
@@ -5659,6 +6072,33 @@ function initOutput(app, root) {
     if (app.docs.length > 1) body.append(allDocs());
   }
 
+  /** Output of a folder model (many files): changed files as a ZIP, one download per file. */
+  function multiCard(doc, output, validation, status) {
+    const changed = validation.ok ? changedFiles(doc.text, output, doc.multi) : [];
+    const zipName = baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.descriptions.zip';
+    const zipBtn = h('button', {
+      type: 'button', class: 'btn primary', id: 'download-zip', disabled: !changed.length,
+      text: `Download ZIP (${fmt(changed.length)} file berubah)`,
+      onclick: () => downloadText(zipName, buildZip(changed.map((f) => ({ name: f.path, data: f.text }))), 'application/zip'),
+    });
+    const list = h('ul', { class: 'doc-list', id: 'changed-files' }, changed.map((f) => h('li', null,
+      h('span', { class: 'dot ok' }),
+      h('span', { class: 'mono small', text: f.path }),
+      h('button', { type: 'button', class: 'btn small', text: 'Download', onclick: () => downloadText(f.path.split('/').pop(), f.text) }))));
+    return h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h1', { text: 'Output' }), h('span', { class: 'muted', text: doc.name })),
+      status,
+      h('div', { class: 'actions' }, zipBtn),
+      changed.length ? list : h('p', { class: 'muted', text: 'Belum ada file yang berubah.' }),
+      h('details', { class: 'guide', open: true },
+        h('summary', { text: 'Cara memakai hasilnya' }),
+        h('ol', null,
+          h('li', { text: 'Model ini terdiri dari banyak file .tmdl (folder PBIP / pbi-tools). ZIP hanya berisi file yang berubah, dengan path yang sama seperti di folder model.' }),
+          h('li', { text: 'Untuk PBIP: tutup Power BI Desktop, simpan salinan folder (atau commit git), lalu ekstrak ZIP ke folder definition model (<nama>.SemanticModel/definition; untuk pbi-tools: folder Model) dan timpa file yang sama. Buka lagi file .pbip.' }),
+          h('li', { text: 'Model dari Fabric atau Report Server tidak diubah di server. Berikan file ini ke pemilik PBIP-nya, atau pakai Excel deskripsi (tombol Excel di langkah Edit) sebagai dokumentasi.' }),
+          h('li', { text: 'Teks file ditulis dengan line ending LF; Power BI Desktop menerima LF maupun CRLF.' }))));
+  }
+
   function guide() {
     return h('details', { class: 'guide', open: true },
       h('summary', { text: 'Cara menerapkan di Power BI Desktop' }),
@@ -5670,9 +6110,13 @@ function initOutput(app, root) {
         h('li', { text: 'Cek deskripsi di Model view (panel Properties) atau dengan hover di Data pane.' })));
   }
 
-  function diffView(original, output) {
+  function diffView(original, output, multi = null) {
     const a = splitText(original).lines;
     const b = splitText(output).lines;
+    const mapA = multi ? lineMap(a) : null;
+    const mapB = multi ? lineMap(b) : null;
+    const lnA = (i) => (i < 0 ? '' : mapA ? (mapA[i].line ? String(mapA[i].line) : '') : String(i + 1));
+    const lnB = (i) => (i < 0 ? '' : mapB ? (mapB[i].line ? String(mapB[i].line) : '') : String(i + 1));
     const ops = lineDiff(a, b);
     const st = diffStats(ops);
     const hunks = toHunks(ops, 2);
@@ -5687,10 +6131,27 @@ function initOutput(app, root) {
     const diff = h('div', { class: 'diff', role: 'table', 'aria-label': 'Diff' });
     for (const hk of hunks.slice(0, MAX_HUNKS)) {
       const block = h('div', { class: 'hunk' });
-      for (const op of hk.ops) {
+      let ops = hk.ops;
+      if (multi) {
+        // Context never crosses into a neighbouring file: keep only the files that have a change.
+        const fileOf = (o) => (o.b >= 0 ? mapB[o.b].file : mapA[o.a].file);
+        const changedIn = new Set(ops.filter((o) => o.type !== 'eq').map(fileOf));
+        ops = ops.filter((o) => changedIn.has(fileOf(o)));
+      }
+      if (multi) {
+        const first = ops.find((o) => o.b >= 0);
+        const f = first ? mapB[first.b].file : -1;
+        if (f >= 0 && markerIndex(ops[0].text) < 0) block.append(h('div', { class: 'hunk-file mono small', text: multi.files[f].path }));
+      }
+      for (const op of ops) {
+        if (multi && markerIndex(op.text) >= 0) {
+          const f = markerIndex(op.text);
+          block.append(h('div', { class: 'hunk-file mono small', text: multi.files[f] ? multi.files[f].path : '' }));
+          continue;
+        }
         block.append(h('div', { class: 'dl ' + op.type },
-          h('span', { class: 'ln', text: op.a >= 0 ? String(op.a + 1) : '' }),
-          h('span', { class: 'ln', text: op.b >= 0 ? String(op.b + 1) : '' }),
+          h('span', { class: 'ln', text: lnA(op.a) }),
+          h('span', { class: 'ln', text: lnB(op.b) }),
           h('span', { class: 'sign', text: op.type === 'add' ? '+' : op.type === 'del' ? '−' : ' ' }),
           h('span', { class: 'code', text: truncate(op.text, DIFF_LINE_MAX) })));
       }
@@ -6289,6 +6750,28 @@ function initMPanel(app, root) {
   app.on('aisettings', () => {
     if (visible()) renderMain();
   });
+  // Jump to one query (host shortcut): {type:'query', name} for an expression, {type:'query', table} for a table's partition.
+  app.on('focus', (/** @type {{type?:string, table?:string, name?:string}} */ t) => {
+    if (t.type !== 'query') return;
+    const d = doc();
+    if (!d) return;
+    const lc = (x) => String(x || '').toLowerCase();
+    const q = t.table
+      ? d.queries.find((x) => x.kind === 'partition' && lc(x.table) === lc(t.table))
+      : d.queries.find((x) => x.kind === 'expression' && lc(x.name) === lc(t.name));
+    if (!q) {
+      toast(`Query ${t.table || t.name} tidak ditemukan di editor.`, 'error');
+      return;
+    }
+    ui.current = q.key;
+    ui.filter = 'all';
+    filterSel.value = 'all';
+    app.goto('edit');
+    app.setEditMode('mquery');
+    renderAll();
+    const el = ui.sideItems.get(q.key);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 exports.initMPanel = initMPanel;
@@ -6303,6 +6786,8 @@ const { collectQueries } = __req("core/mquery.js");
 const { buildItems, progress, currentDescription } = __req("core/items.js");
 const { normalizeDescription } = __req("core/writer.js");
 const { hashText } = __req("core/text.js");
+const { combineFiles } = __req("core/multifile.js");
+const { host } = __req("ui/host.js");
 const { $, debounce, fmt } = __req("ui/dom.js");
 const storage = __req("ui/storage.js");
 const { initInput } = __req("ui/input-panel.js");
@@ -6329,6 +6814,8 @@ const { h } = __req("ui/dom.js");
  * @property {import('../core/mquery.js').MQuery[]} queries  Power Query queries (m partitions + expressions)
  * @property {Map<string, {key:string, originalDesc:string, editable:boolean}>} mByKey  expressions + steps
  * @property {Map<string, any>} refactors  query key → AI refactor result (session only, never written to TMDL)
+ * @property {import('../core/multifile.js').MultiFile|null} multi  set when the text joins many .tmdl files (hosted folder models)
+ * @property {string} note        warning from the host about the input (shown in the summary)
  */
 
 /** Editable entries of the Power Query view: expression descriptions and step descriptions. */
@@ -6359,6 +6846,8 @@ const app = {
   prefs: storage.loadPrefs(),
   /** shared AI helper (set by the grid) */
   ai: null,
+  /** host app (SIDIK) when embedded, else null */
+  host,
 
   /** @returns {Doc|null} */
   doc() {
@@ -6376,13 +6865,14 @@ const app = {
 
   /**
    * Parse new sources and replace the current documents.
-   * @param {{name:string, text:string, fromFile:boolean}[]} sources
+   * @param {{name:string, text:string, fromFile:boolean, multi?:any, note?:string}[]} sources
    */
   loadDocs(sources) {
     saveNow.flush();
     this.docs = sources.map((s) => {
-      const parsed = parseTmdl(s.text);
-      const { items, byKey, tables } = buildItems(parsed);
+      const opt = { refTablesOk: !!s.multi };
+      const parsed = parseTmdl(s.text, opt);
+      const { items, byKey, tables } = buildItems(parsed, opt);
       const queries = collectQueries(parsed);
       const hash = hashText(s.text);
       return {
@@ -6402,6 +6892,8 @@ const app = {
         queries,
         mByKey: buildMIndex(parsed, queries),
         refactors: new Map(),
+        multi: s.multi || null,
+        note: s.note || '',
       };
     });
     this.active = 0;
@@ -6547,12 +7039,76 @@ const saveNow = debounce(() => {
 }, 500);
 window.addEventListener('beforeunload', () => saveNow.flush());
 
+/**
+ * Hosted: take the model the host has open. Skipped when the text is unchanged, so edits in progress stay.
+ * @returns {boolean} true when a model was loaded (or kept)
+ */
+function loadFromHost(force = false) {
+  let input = null;
+  try {
+    input = host.getInput();
+  } catch (e) {
+    console.error(e);
+  }
+  if (!input || !input.docs || !input.docs.length) {
+    app.docs = [];
+    app.emit('docs');
+    app.updateChrome();
+    app.goto('input');
+    $('#host-empty').hidden = false;
+    return false;
+  }
+  $('#host-empty').hidden = true;
+  const source = input.kind === 'files'
+    ? { ...combineFiles(input.docs), name: `${input.name} (${fmt(input.docs.length)} file)`, fromFile: true }
+    : { text: input.docs[0].text, name: input.name || input.docs[0].path, fromFile: true, multi: null };
+  const cur = app.doc();
+  if (!force && cur && cur.text === source.text) return true;
+  app.loadDocs([{ ...source, note: input.note || '' }]);
+  app.goto(app.doc() && app.doc().parsed.objects.length ? 'edit' : 'input');
+  return true;
+}
+
+function applyHostTheme() {
+  try {
+    document.documentElement.dataset.theme = host.theme() === 'dark' ? 'dark' : 'light';
+  } catch {
+    /* host without theme */
+  }
+}
+
+/** Hosted chrome: no paste step, a close button, the host's theme, and an API for the host. */
+function bootHosted() {
+  document.documentElement.classList.add('hosted');
+  applyHostTheme();
+  $('#tab-input').textContent = '1. Model';
+  $('#panel-input').append(h('div', { class: 'banner info', id: 'host-empty', hidden: true,
+    text: `Belum ada model yang dibuka di ${host.name}. Tutup editor, muat model lewat Load Source, lalu buka Edit Descriptions lagi.` }));
+  $('.topbar-right').append(h('button', {
+    type: 'button', class: 'btn ghost', id: 'host-close', text: '✕ Tutup', title: `Kembali ke ${host.name} (Esc)`,
+    onclick: () => host.close(),
+  }));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]') && !/** @type {HTMLElement} */ (e.target).closest('textarea, input, select')) host.close();
+  });
+  /** Called by the host. */
+  /** @type {any} */ (window).__tmdlEditorApi = {
+    reload: (force) => loadFromHost(!!force),
+    setTheme: applyHostTheme,
+    /** @param {{type?:string, table?:string, name?:string, view?:'empty'}} target */
+    focus: (target) => {
+      if (app.doc() && target) app.emit('focus', target);
+    },
+    flush: () => saveNow.flush(),
+  };
+}
+
 function boot() {
   for (const s of ['input', 'edit', 'output']) {
     $('#tab-' + s).addEventListener('click', () => app.goto(/** @type {any} */ (s)));
   }
   $('#doc-select').addEventListener('change', (e) => app.setActive(Number(/** @type {HTMLSelectElement} */ (e.target).value)));
-  initInput(app, $('#panel-input'));
+  initInput(app, $('#panel-input'), host ? { hosted: { name: host.name, reload: () => loadFromHost(true) } } : {});
   const editPanel = $('#panel-edit');
   const modeBar = h('div', { class: 'mode-bar', role: 'tablist', 'aria-label': 'Jenis deskripsi' },
     h('button', { type: 'button', class: 'mode-btn active', role: 'tab', id: 'mode-objects', dataset: { mode: 'objects' }, text: 'Tabel, kolom & measure' }),
@@ -6585,6 +7141,10 @@ function boot() {
   initOutput(app, $('#panel-output'));
   app.goto('input');
   app.updateChrome();
+  if (host) {
+    bootHosted();
+    loadFromHost(true);
+  }
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

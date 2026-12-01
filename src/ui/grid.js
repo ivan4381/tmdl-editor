@@ -4,7 +4,7 @@
 import { itemStatus, progress } from '../core/items.js';
 import { normalizeDescription } from '../core/writer.js';
 import { truncate } from '../core/text.js';
-import { h, $, clear, autoGrow, fmt } from './dom.js';
+import { h, $, clear, autoGrow, fmt, toast } from './dom.js';
 import { initTools } from './tools.js';
 import { initAi } from './ai.js';
 import { TABLE_GROUPS, classifyTable, tableInfo } from '../core/classify.js';
@@ -609,5 +609,47 @@ export function initGrid(app, root) {
   });
   app.on('bulk', () => {
     if (app.step === 'edit' && app.editMode === 'objects') renderAll();
+  });
+  // Jump to one object (host shortcut "Edit" in SIDIK) or to every empty description.
+  app.on('focus', (/** @type {{type?:string, table?:string, name?:string, view?:string}} */ t) => {
+    const d = doc();
+    if (!d || (t.view !== 'empty' && !['table', 'column', 'measure'].includes(String(t.type)))) return;
+    let key = '';
+    ui.search = '';
+    search.value = '';
+    ui.typeFilter = 'all';
+    if (t.view === 'empty') {
+      ui.view = { kind: 'empty' };
+      ui.filter = 'all';
+      ui.page = 0;
+    } else {
+      key = `${t.type}|${t.table}|${t.name}`.toLowerCase();
+      const it = d.byKey.get(key);
+      if (!it) {
+        toast(`Objek ${t.table}${t.type === 'table' ? '' : ' › ' + t.name} tidak ditemukan di editor.`, 'error');
+        return;
+      }
+      ui.view = { kind: 'table', table: it.table.toLowerCase() };
+      ui.filter = 'all';
+      if (it.isHidden && ui.hideHidden) {
+        ui.hideHidden = false;
+        hideHiddenCb.checked = false;
+      }
+      const idx = viewItems().findIndex((i) => i.key === key);
+      ui.page = idx > 0 ? Math.floor(idx / ui.pageSize) : 0;
+    }
+    markFilter();
+    markType();
+    app.goto('edit');
+    app.setEditMode('objects');
+    renderAll();
+    if (key) {
+      const row = ui.rows.get(key);
+      if (row) {
+        row.scrollIntoView({ block: 'center' });
+        const ta = row.querySelector('textarea');
+        if (ta) /** @type {HTMLElement} */ (ta).focus({ preventScroll: true });
+      }
+    }
   });
 }

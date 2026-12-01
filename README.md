@@ -102,21 +102,42 @@ Catatan:
 - Hasil refactor **tidak pernah mengubah script TMDL** dan hanya disimpan selama tab terbuka. Belum diuji: refresh dan
   bandingkan hasil di Power BI setelah menempel.
 
+## Mode tersemat di SIDIK (Edit Descriptions)
+
+File `dist` yang sama juga dipakai di dalam **SIDIK** (repo `ivan4381/dama-tmdl-explorer`) lewat tombol header
+**Edit Descriptions**. SIDIK menyematkan halaman ini (base64, `packaging/embed_tmdl_editor.py` di repo SIDIK) dan
+menjalankannya di `<iframe srcdoc>`. Editor mendeteksi host lewat `window.parent.__sidikEditorHost` (kontrak v1, `src/ui/host.js`):
+
+- **Input** diambil dari model yang sedang dibuka di SIDIK; langkah 1 menjadi **Model** dengan tombol *Muat ulang dari SIDIK*.
+  Script (paste/file) dipakai apa adanya. Model berbentuk folder (PBIP, pbi-tools, .zip, Fabric, Report Server) digabung
+  menjadi satu dokumen (`src/core/multifile.js`, baris penanda per file), sehingga semua tabel tampil dalam satu grid.
+- **Output** untuk folder: **Download ZIP** berisi hanya file yang berubah (path relatif ke folder `definition`/`Model`),
+  plus download per file. Diff menampilkan nama file dan nomor baris per file. Model di SIDIK, Fabric, atau Report
+  Server tidak pernah diubah.
+- **AI**: tidak ada kolom API key. Key Gemini/Claude/Copilotku dibaca langsung dari Ask AI SIDIK setiap kali dipakai.
+  **⚙ AI** menjadi *Opsi AI editor*: model khusus editor (default Flash-Lite, lalu Haiku; Opus tidak pernah dipilih
+  otomatis), bahasa, konteks bisnis, sensor M, dan persetujuan.
+- **Tema** mengikuti SIDIK (`dark`/`blueprint` → gelap, `standard` → terang) lewat `data-theme`.
+- **Jalan pintas** dari SIDIK: `✎ Edit` di panel Details membuka objek itu (tabel/kolom/measure di grid, query di mode
+  Power Query); *Fill in Edit Descriptions* di Checks membuka "Semua yang kosong". Tombol **✕ Tutup** atau `Esc` kembali ke SIDIK.
+
+Setelah mengubah editor: `npm test && npm run build`, lalu di repo SIDIK jalankan `python packaging/embed_tmdl_editor.py`.
+
 ## Pengembangan
 
 Butuh Node.js ≥ 18. Tidak ada `npm install` karena tidak ada dependency.
 
 ```bash
-npm test         # node --test (120 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
+npm test         # node --test (126 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
 npm run build    # menghasilkan dist/tmdl-description-editor.html
 ```
 
 Struktur:
 
 ```
-src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
+src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, multifile, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
 src/ai/     klien AI BYOK (Gemini, Claude, Copilotku via Worker) lewat fetch; dipanggil hanya dari src/ui/ai.js
-src/ui/     DOM: app (state), input-panel, grid, mquery-panel, side-groups (sidebar berkelompok), tools (Excel/bulk/replace),
+src/ui/     DOM: app (state), host (mode tersemat), input-panel, grid, mquery-panel, side-groups (sidebar berkelompok), tools (Excel/bulk/replace),
             ai (pengaturan, ✨, isi massal, refactor, pemakaian token), output-panel, storage, dom
 src/index.html, src/styles.css   template; build.mjs meng-inline CSS dan JS ke satu file
 test/       node:test + fixtures (TAB asli, lihat .editorconfig dan .gitattributes)

@@ -35,6 +35,21 @@ export function initAi(app, ctx) {
     /** token usage since the page was opened */
     usage: { input: 0, output: 0, requests: 0 },
   };
+  const host = app.host;
+  if (host) {
+    // Hosted: the keys live in the host's AI settings and are read on every call, so a key changed
+    // there applies here at once. The editor keeps only its own model, language, context and consent.
+    Object.defineProperty(ai, 'keys', {
+      get: () => {
+        try {
+          const k = host.getAi().keys || {};
+          return { gemini: k.gemini || undefined, claude: k.claude || undefined, copilotku: k.copilotku || undefined };
+        } catch {
+          return {};
+        }
+      },
+    });
+  }
 
   // Keep the shared dialog open while a bulk run is in progress.
   const dlg = /** @type {HTMLDialogElement} */ ($('#modal'));
@@ -66,6 +81,7 @@ export function initAi(app, ctx) {
 
   // ---------- settings ----------
   function openSettings(onSaved) {
+    if (host) return openHostedSettings(onSaved);
     openModal('Pengaturan AI', (close) => {
       const consent = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-consent' }));
       consent.checked = ai.consent;
@@ -183,6 +199,125 @@ export function initAi(app, ctx) {
         err,
         ai.usage.requests ? h('p', { class: 'muted small', id: 'ai-session-usage' },
           `Pemakaian token sejak halaman dibuka: ${formatUsage(ai.usage)} · ${fmt(ai.usage.requests)} permintaan`) : '',
+        h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })),
+      ];
+    });
+  }
+
+  /** Hosted settings: keys come from the host; the editor picks its own model (default: not Opus). */
+  function openHostedSettings(onSaved) {
+    openModal('Opsi AI editor', (close) => {
+      const consent = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-consent' }));
+      consent.checked = ai.consent;
+      const modelSel = /** @type {HTMLSelectElement} */ (h('select', { id: 'ai-model' }));
+      const modelInfo = h('span', { class: 'muted small' });
+      const loadBtn = h('button', { type: 'button', class: 'btn small', id: 'ai-load-models', text: 'Muat daftar model' });
+      const lang = /** @type {HTMLSelectElement} */ (h('select', { id: 'ai-lang' },
+        h('option', { value: 'id', text: 'Bahasa Indonesia' }),
+        h('option', { value: 'en', text: 'English' })));
+      lang.value = ai.lang;
+      const context = /** @type {HTMLTextAreaElement} */ (h('textarea', {
+        id: 'ai-context', class: 'tpl', rows: 3,
+        placeholder: 'Opsional. Contoh: Model monitoring penyaluran LPG dari terminal ke SPBE. MOR = Marketing Operation Region.',
+      }));
+      context.value = ai.context;
+      const maskM = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-mask-m' }));
+      maskM.checked = ai.maskM;
+      const err = h('div', { class: 'banner error', hidden: true });
+      const showErr = (msg) => {
+        err.textContent = msg;
+        err.hidden = false;
+      };
+      const keys = ai.keys;
+      const keyList = h('ul', { class: 'host-keys' }, ['gemini', 'claude', 'copilotku'].map((p) => h('li', { class: keys[p] ? 'ok' : 'none' },
+        h('span', { 'aria-hidden': 'true', text: keys[p] ? '✓ ' : '— ' }), PROVIDER_NAME[p], h('span', { class: 'sr-only', text: keys[p] ? ': key tersedia' : ': belum ada key' }))));
+
+      let current = ai.models.filter((m) => keys[m.provider]);
+      const fillModels = (models, selected) => {
+        current = models;
+        clear(modelSel);
+        if (!models.length) {
+          modelSel.append(h('option', { value: '', text: hasKey() ? 'Klik "Muat daftar model"' : `Atur API key di ${host.name} dulu` }));
+          return;
+        }
+        for (const [prov, label] of [['gemini', 'Google Gemini'], ['claude', 'Anthropic Claude'], ['copilotku', 'Copilotku']]) {
+          const list = models.filter((m) => m.provider === prov);
+          if (!list.length) continue;
+          modelSel.append(h('optgroup', { label }, list.map((m) => h('option', { value: m.id, title: m.id, text: `${m.label} (${PROVIDER_NAME[m.provider] || m.provider})` }))));
+        }
+        modelSel.value = models.some((m) => m.id === selected) ? selected : defaultModel(models) || '';
+      };
+      fillModels(current, ai.model);
+      const load = async () => {
+        if (!hasKey()) {
+          showErr(`Belum ada API key. Isi key Gemini, Claude, atau Copilotku di ${host.name} (Ask AI → AI settings).`);
+          return null;
+        }
+        err.hidden = true;
+        loadBtn.disabled = true;
+        modelInfo.textContent = 'Memuat model…';
+        try {
+          const { models, errors } = await listModels(ai.keys);
+          fillModels(models, modelSel.value || ai.model);
+          modelInfo.textContent = models.length ? `${fmt(models.length)} model tersedia.` : '';
+          if (errors.length) showErr(errors.join(' '));
+          return models;
+        } finally {
+          loadBtn.disabled = false;
+        }
+      };
+      loadBtn.addEventListener('click', () => {
+        load();
+      });
+      if (!current.length && hasKey()) load();
+
+      const saveBtn = h('button', { type: 'button', class: 'btn primary', id: 'ai-save', text: 'Simpan' });
+      saveBtn.addEventListener('click', async () => {
+        if (!consent.checked) {
+          showErr('Centang persetujuan pengiriman data dulu untuk memakai fitur AI.');
+          return;
+        }
+        let models = current;
+        if (!models.length) {
+          const loaded = await load();
+          if (!loaded || !loaded.length) return;
+          models = loaded;
+        }
+        const model = modelSel.value;
+        if (!model) {
+          showErr('Pilih model.');
+          return;
+        }
+        if (!ai.keys[providerOf(model)]) {
+          showErr(`Model ${model} butuh API key ${PROVIDER_NAME[providerOf(model)]} di ${host.name}.`);
+          return;
+        }
+        Object.assign(ai, { models, model, lang: /** @type {any} */ (lang.value), context: context.value, maskM: maskM.checked, consent: true });
+        app.savePrefs({ aiModels: models, aiModel: model, aiLang: ai.lang, aiContext: ai.context, aiMaskM: ai.maskM, aiConsent: true });
+        close();
+        toast('Opsi AI disimpan · ' + modelLabel(), 'ok');
+        app.emit('aisettings');
+        if (onSaved) onSaved();
+      });
+
+      return [
+        h('div', { class: 'banner info' },
+          h('strong', { text: `API key diambil dari ${host.name}. ` }),
+          `Key diatur di ${host.name} (Ask AI → AI settings) dan langsung berlaku di sini. Model untuk editor dipilih terpisah dari model Ask AI.`),
+        h('div', { class: 'field' }, h('span', { text: `Key yang tersedia di ${host.name}` }), keyList,
+          h('button', { type: 'button', class: 'link-btn', id: 'ai-open-host-settings', text: `Atur key di ${host.name} →`, onclick: () => { close(); host.openAiSettings(); } })),
+        h('div', { class: 'banner warn ai-notice' },
+          h('strong', { text: 'Data akan dikirim ke penyedia AI. ' }),
+          'Saat Anda menekan ✨ atau 🛠, nama tabel/kolom/measure, ekspresi DAX/M, deskripsi yang sudah ada, dan konteks bisnis untuk objek tersebut dikirim ke Google (Gemini), Anthropic (Claude), atau Copilotku (lewat proxy Cloudflare Worker yang hanya meneruskan). ',
+          'Untuk Power Query, kode M query yang diminta ikut dikirim (gunakan opsi sensor di bawah). Sisa model tidak pernah dikirim.'),
+        h('label', { class: 'check', for: 'ai-consent' }, consent, ' Saya mengerti dan setuju data objek dikirim ke penyedia AI yang saya pilih'),
+        h('div', { class: 'field' }, h('span', { text: 'Model untuk editor' }), h('div', { class: 'row-inline' }, modelSel, loadBtn), modelInfo),
+        h('label', { class: 'field' }, h('span', { text: 'Bahasa deskripsi' }), lang),
+        h('label', { class: 'check', for: 'ai-mask-m' }, maskM, ' Sensor URL, server, path, dan email di kode M sebelum dikirim (diganti placeholder seperti <URL_1>)'),
+        h('label', { class: 'field' }, h('span', { text: 'Konteks bisnis (opsional, ikut dikirim)' }), context),
+        err,
+        ai.usage.requests ? h('p', { class: 'muted small', id: 'ai-session-usage' },
+          `Pemakaian token sejak editor dibuka: ${formatUsage(ai.usage)} · ${fmt(ai.usage.requests)} permintaan`) : '',
         h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })),
       ];
     });

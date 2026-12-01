@@ -7,6 +7,8 @@ import { splitText, truncate, BOM } from '../core/text.js';
 import { progress } from '../core/items.js';
 import { h, clear, toast, downloadText, copyText, fmt } from './dom.js';
 import { baseName } from './tools.js';
+import { changedFiles, lineMap, markerIndex } from '../core/multifile.js';
+import { buildZip } from '../core/zip.js';
 
 const DIFF_LINE_MAX = 2000;
 const MAX_HUNKS = 300;
@@ -52,6 +54,12 @@ export function initOutput(app, root) {
           e.expected !== undefined ? h('div', { class: 'mono small' }, 'diharapkan: ', truncate(e.expected, 300)) : null,
           e.actual !== undefined ? h('div', { class: 'mono small' }, 'didapat: ', truncate(e.actual, 300)) : null))));
 
+    if (doc.multi) {
+      body.append(multiCard(doc, output, validation, status));
+      body.append(diffView(doc.text, output, doc.multi));
+      return;
+    }
+
     const copyBtn = h('button', {
       type: 'button', class: 'btn primary', id: 'copy-btn', disabled: !validation.ok, text: 'Copy to clipboard',
       onclick: async () => {
@@ -84,6 +92,33 @@ export function initOutput(app, root) {
     if (app.docs.length > 1) body.append(allDocs());
   }
 
+  /** Output of a folder model (many files): changed files as a ZIP, one download per file. */
+  function multiCard(doc, output, validation, status) {
+    const changed = validation.ok ? changedFiles(doc.text, output, doc.multi) : [];
+    const zipName = baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.descriptions.zip';
+    const zipBtn = h('button', {
+      type: 'button', class: 'btn primary', id: 'download-zip', disabled: !changed.length,
+      text: `Download ZIP (${fmt(changed.length)} file berubah)`,
+      onclick: () => downloadText(zipName, buildZip(changed.map((f) => ({ name: f.path, data: f.text }))), 'application/zip'),
+    });
+    const list = h('ul', { class: 'doc-list', id: 'changed-files' }, changed.map((f) => h('li', null,
+      h('span', { class: 'dot ok' }),
+      h('span', { class: 'mono small', text: f.path }),
+      h('button', { type: 'button', class: 'btn small', text: 'Download', onclick: () => downloadText(f.path.split('/').pop(), f.text) }))));
+    return h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h1', { text: 'Output' }), h('span', { class: 'muted', text: doc.name })),
+      status,
+      h('div', { class: 'actions' }, zipBtn),
+      changed.length ? list : h('p', { class: 'muted', text: 'Belum ada file yang berubah.' }),
+      h('details', { class: 'guide', open: true },
+        h('summary', { text: 'Cara memakai hasilnya' }),
+        h('ol', null,
+          h('li', { text: 'Model ini terdiri dari banyak file .tmdl (folder PBIP / pbi-tools). ZIP hanya berisi file yang berubah, dengan path yang sama seperti di folder model.' }),
+          h('li', { text: 'Untuk PBIP: tutup Power BI Desktop, simpan salinan folder (atau commit git), lalu ekstrak ZIP ke folder definition model (<nama>.SemanticModel/definition; untuk pbi-tools: folder Model) dan timpa file yang sama. Buka lagi file .pbip.' }),
+          h('li', { text: 'Model dari Fabric atau Report Server tidak diubah di server. Berikan file ini ke pemilik PBIP-nya, atau pakai Excel deskripsi (tombol Excel di langkah Edit) sebagai dokumentasi.' }),
+          h('li', { text: 'Teks file ditulis dengan line ending LF; Power BI Desktop menerima LF maupun CRLF.' }))));
+  }
+
   function guide() {
     return h('details', { class: 'guide', open: true },
       h('summary', { text: 'Cara menerapkan di Power BI Desktop' }),
@@ -95,9 +130,13 @@ export function initOutput(app, root) {
         h('li', { text: 'Cek deskripsi di Model view (panel Properties) atau dengan hover di Data pane.' })));
   }
 
-  function diffView(original, output) {
+  function diffView(original, output, multi = null) {
     const a = splitText(original).lines;
     const b = splitText(output).lines;
+    const mapA = multi ? lineMap(a) : null;
+    const mapB = multi ? lineMap(b) : null;
+    const lnA = (i) => (i < 0 ? '' : mapA ? (mapA[i].line ? String(mapA[i].line) : '') : String(i + 1));
+    const lnB = (i) => (i < 0 ? '' : mapB ? (mapB[i].line ? String(mapB[i].line) : '') : String(i + 1));
     const ops = lineDiff(a, b);
     const st = diffStats(ops);
     const hunks = toHunks(ops, 2);
@@ -112,10 +151,27 @@ export function initOutput(app, root) {
     const diff = h('div', { class: 'diff', role: 'table', 'aria-label': 'Diff' });
     for (const hk of hunks.slice(0, MAX_HUNKS)) {
       const block = h('div', { class: 'hunk' });
-      for (const op of hk.ops) {
+      let ops = hk.ops;
+      if (multi) {
+        // Context never crosses into a neighbouring file: keep only the files that have a change.
+        const fileOf = (o) => (o.b >= 0 ? mapB[o.b].file : mapA[o.a].file);
+        const changedIn = new Set(ops.filter((o) => o.type !== 'eq').map(fileOf));
+        ops = ops.filter((o) => changedIn.has(fileOf(o)));
+      }
+      if (multi) {
+        const first = ops.find((o) => o.b >= 0);
+        const f = first ? mapB[first.b].file : -1;
+        if (f >= 0 && markerIndex(ops[0].text) < 0) block.append(h('div', { class: 'hunk-file mono small', text: multi.files[f].path }));
+      }
+      for (const op of ops) {
+        if (multi && markerIndex(op.text) >= 0) {
+          const f = markerIndex(op.text);
+          block.append(h('div', { class: 'hunk-file mono small', text: multi.files[f] ? multi.files[f].path : '' }));
+          continue;
+        }
         block.append(h('div', { class: 'dl ' + op.type },
-          h('span', { class: 'ln', text: op.a >= 0 ? String(op.a + 1) : '' }),
-          h('span', { class: 'ln', text: op.b >= 0 ? String(op.b + 1) : '' }),
+          h('span', { class: 'ln', text: lnA(op.a) }),
+          h('span', { class: 'ln', text: lnB(op.b) }),
           h('span', { class: 'sign', text: op.type === 'add' ? '+' : op.type === 'del' ? '−' : ' ' }),
           h('span', { class: 'code', text: truncate(op.text, DIFF_LINE_MAX) })));
       }
