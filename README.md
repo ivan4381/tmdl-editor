@@ -6,6 +6,8 @@ Power BI Desktop. Saran deskripsi dan refactor query M dengan AI tersedia secara
 
 Output-nya identik byte-per-byte dengan input **kecuali baris deskripsi** (`///` di atas objek dan komentar
 `//` di atas step M). Hal ini dijamin oleh validator: kalau ada perubahan lain, tombol Copy dan Download diblokir.
+Satu-satunya pengecualian adalah mode **Hapus tidak dipakai** di dalam SIDIK, yang menghapus blok measure/kolom kalkulasi
+yang Anda pilih secara utuh dan divalidasi terpisah (lihat *Mode tersemat di SIDIK*).
 
 ## Cara pakai (pengguna)
 
@@ -147,17 +149,17 @@ Setelah mengubah editor: `npm test && npm run build`, lalu di repo SIDIK jalanka
 Butuh Node.js ≥ 18. Tidak ada `npm install` karena tidak ada dependency.
 
 ```bash
-npm test         # node --test (130 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
+npm test         # node --test (139 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, penghapusan, AI (fetch tiruan, tanpa jaringan)
 npm run build    # menghasilkan dist/tmdl-description-editor.html
 ```
 
 Struktur:
 
 ```
-src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, multifile, merge, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
+src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, multifile, merge, remover, apply, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
 src/ai/     klien AI BYOK (Gemini, Claude, Copilotku via Worker) lewat fetch; dipanggil hanya dari src/ui/ai.js
 src/ui/     DOM: app (state), host (mode tersemat), input-panel, grid, mquery-panel, side-groups (sidebar berkelompok), tools (Excel/bulk/replace),
-            ai (pengaturan, ✨, isi massal, refactor, pemakaian token), output-panel, storage, dom
+            ai (pengaturan, ✨, isi massal, refactor, pemakaian token), remove-panel (Hapus tidak dipakai), output-panel, storage, dom
 src/index.html, src/styles.css   template; build.mjs meng-inline CSS dan JS ke satu file
 test/       node:test + fixtures (TAB asli, lihat .editorconfig dan .gitattributes)
 reference/  prototipe Python algoritma parser (hanya acuan, tidak ikut build)

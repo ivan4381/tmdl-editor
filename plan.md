@@ -1,9 +1,10 @@
 # plan.md — TMDL Description Editor
 
 > Dokumen kerja untuk dilanjutkan di Claude Code. Baca seluruh file ini sebelum menulis kode.
-> Status: **Milestone 0–8 selesai** (Milestone 8 = mode tersemat di SIDIK, §7.8) (core, UI, Excel, Saran AI, Power Query (M), refactor M). Yang tersisa: uji Apply
-> manual deskripsi objek di Power BI Desktop (Milestone 3) dan uji hasil refactor di Power BI (Milestone 7), keduanya oleh
-> pengguna. Lihat §10 dan catatan implementasi di §12.
+> Status: **Milestone 0–9 selesai** (Milestone 8 = mode tersemat di SIDIK, §7.8; Milestone 9 = *Hapus tidak dipakai*,
+> measure dan kolom kalkulasi berstatus Safe to delete di SIDIK) (core, UI, Excel, Saran AI, Power Query (M), refactor M).
+> Yang tersisa, semuanya oleh pengguna: uji Apply manual deskripsi objek di Power BI Desktop (Milestone 3), uji hasil refactor
+> di Power BI (Milestone 7), dan uji Apply penghapusan + script pemulihan di Power BI Desktop (Milestone 9). Lihat §10 dan §12.
 
 ---
 
@@ -31,6 +32,10 @@ Node.js hanya dibutuhkan developer untuk menjalankan test dan build. Pengguna ak
 - **Hanya baris deskripsi yang berubah.** Jangan pernah serialize ulang TMDL dari model objek. Writer hanya menyisipkan, mengganti, atau menghapus baris deskripsi `///` milik objek yang dikenali, dan baris komentar `//` utuh tepat di atas step Power Query yang dikenali (§7.6). Semua byte lain dibiarkan apa adanya: tab, spasi, line ending, DAX, M, annotation, dan blank line.
 - **Offline.** Tidak ada request jaringan, CDN, atau font eksternal. Metadata model tidak boleh keluar dari browser. **Satu-satunya pengecualian** adalah fitur Saran AI (opt-in, BYOK, persetujuan eksplisit): hanya data objek yang diminta yang dikirim ke Gemini/Claude/Copilotku, dan CSP hanya mengizinkan tiga host itu (Copilotku lewat Worker proxy BATIK).
 - **Gagal dengan aman.** Kalau validator menemukan perubahan di luar baris deskripsi, tombol Copy diblokir.
+- **Satu-satunya pengecualian untuk "hanya deskripsi"** adalah mode *Hapus tidak dipakai* (hanya di SIDIK, dipilih eksplisit
+  per objek): blok measure / kolom kalkulasi dihapus **utuh** beserta barisnya di perspective dan terjemahan, tanpa menulis
+  ulang baris lain. Penghapusan divalidasi terpisah (`checkRemoval`: output = input dikurangi baris utuh, urutan sama, objek
+  lain tetap), lalu deskripsi divalidasi seperti biasa terhadap teks hasil penghapusan (§7.8).
 
 ---
 
@@ -161,6 +166,12 @@ createOrReplace
 - Saran deskripsi dengan AI (BYOK Gemini/Claude/Copilotku), per objek dan massal (§7.5).
 - Mode Power Query (M): deskripsi query (tabel dan `expression`) dan deskripsi per step sebagai komentar `//` (§7.6).
 - Refactor satu query M dengan AI sebagai artefak terpisah yang tidak mengubah script (§7.7).
+
+### v1.5 (Milestone 9, atas permintaan pengguna)
+
+- *Hapus tidak dipakai* di mode tersemat SIDIK: measure dan kolom kalkulasi berstatus Safe to delete (report ikut dimuat),
+  pilihan dengan rantai pemakai (`by`), diblokir bila Fabric melaporkan report lain pada model yang sama, script pemulihan.
+  Kolom data tidak dihapus (berasal dari Power Query; hanya dihitung).
 
 ### v2 (backlog, jangan dikerjakan sebelum diminta)
 
@@ -459,6 +470,7 @@ Tata letak tiga langkah dalam satu halaman, dengan tab/stepper: **1. Input → 2
 ## 9. Fixtures & kasus uji wajib
 
 Setiap fixture punya `NN-nama.tmdl` (input) dan, bila relevan, `NN-nama.expected.tmdl` (output setelah edit tertentu yang didefinisikan di file test).
+Penghapusan (Milestone 9) diuji dengan model sintetis di dalam `test/remover.test.js`, bukan file fixture.
 
 | # | Fixture | Yang diuji |
 |---|---|---|
@@ -568,6 +580,14 @@ Kerjakan berurutan. Centang `[x]` setelah selesai dan test hijau.
 - [x] `focus()` untuk jalan pintas Details/Checks SIDIK
 - [x] Test unit (`multifile.test.js`, `defaultModel`) dan E2E di SIDIK (`file://` dan `http://127.0.0.1`)
 - [ ] Uji di `sidik_online.exe` (WebView2) dan Copilotku dengan key asli. **Perlu dilakukan pengguna**
+
+### Milestone 9 — Hapus tidak dipakai (SIDIK)
+- [x] `remover.js`: hapus blok utuh (deskripsi, ekspresi, fence, properti, annotation) + baris perspective/terjemahan; `checkRemoval`; `restoreScript` (`createOrReplace` › `ref table` › blok)
+- [x] `apply.js` (`buildOutput`: hapus dulu, lalu deskripsi; dua validasi); `mergeIntoScript(…, removals)` untuk sumber pbi-tools (wajib script seluruh model)
+- [x] `multifile.js`: file culture bisa di-script (terjemahan ikut berubah)
+- [x] `remove-panel.js`: tab ketiga di langkah Edit (hanya bila host punya `getUsage()`), closure `by`, baris nonaktif + alasan, diblokir bila `otherReports > 0`; kartu penghapusan + script pemulihan di Output
+- [x] Test `remover.test.js` (fence, multi-baris, blok terakhir, CRLF/BOM, perspective, terjemahan, negatif `checkRemoval`, pemulihan); E2E host tiruan dan SIDIK (PBIP + report PBIR + culture)
+- [ ] Uji Apply di Power BI Desktop: objek hilang, visual tetap, script `cultureInfo`/`perspective` diterima, script pemulihan mengembalikan objek dengan `lineageTag` yang sama. **Perlu dilakukan pengguna**
 
 ### Backlog v2
 Lihat §3. Jangan dikerjakan tanpa konfirmasi. Ide yang pernah disebut tapi belum diminta: estimasi biaya AI, mode folder PBIP, export Excel untuk deskripsi step M.
