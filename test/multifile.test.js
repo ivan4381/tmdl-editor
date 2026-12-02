@@ -75,3 +75,36 @@ test('lineMap gives file-relative line numbers', () => {
     { file: 0, line: 0 }, { file: 0, line: 1 }, { file: 0, line: 2 }, { file: 1, line: 0 }, { file: 1, line: 1 },
   ]);
 });
+
+test('TMDL view script: changed files nested under createOrReplace, fenced bodies shifted too', async () => {
+  const { tmdlViewScript, isScriptable } = await import('../src/core/multifile.js');
+  const table = '/// Penjualan\ntable Sales\n\n\tmeasure X = ```\n\t\t\tVAR a = 1\n\n\t\t\tRETURN a\n\t\t\t```\n\n\tcolumn Amount\n\t\tdataType: double\n';
+  const expr = 'expression Srv = "x" meta [IsParameterQuery=true]\n';
+  const script = tmdlViewScript([{ path: 'tables/Sales.tmdl', text: table }, { path: 'expressions.tmdl', text: expr }]);
+  assert.equal(script,
+    'createOrReplace\n\n\t/// Penjualan\n\ttable Sales\n\n\t\tmeasure X = ```\n\t\t\t\tVAR a = 1\n\n\t\t\t\tRETURN a\n\t\t\t\t```\n\n\t\tcolumn Amount\n\t\t\tdataType: double\n\n'
+    + '\texpression Srv = "x" meta [IsParameterQuery=true]\n');
+  // the script parses to the same objects and descriptions as the files
+  const p = parseTmdl(script);
+  assert.equal(p.hasCreateOrReplace, true);
+  assert.deepEqual(p.objects.map((o) => [o.type, o.name, o.originalDesc]),
+    [['table', 'Sales', 'Penjualan'], ['measure', 'X', ''], ['column', 'Amount', ''], ['expression', 'Srv', '']]);
+  assert.deepEqual(p.warnings, []);
+  assert.equal(isScriptable('tables/Sales.tmdl'), true);
+  assert.equal(isScriptable('Model/model.tmdl'), false);
+  assert.equal(isScriptable('M.SemanticModel/definition/cultures/id-ID.tmdl'), false);
+});
+
+test('TMDL view script from an edited folder model matches the edited files', () => {
+  const { text, multi } = combineFiles(FILES);
+  const parsed = parseTmdl(text, { refTablesOk: true });
+  const out = applyDescriptions(parsed, new Map([['table|sales|sales', 'Penjualan'], ['expression||srv', 'Server DWH']]));
+  const changed = changedFiles(text, out, multi);
+  return import('../src/core/multifile.js').then(({ tmdlViewScript }) => {
+    const script = tmdlViewScript(changed);
+    const objs = parseTmdl(script).objects.map((o) => `${o.type}:${o.name}:${o.originalDesc}`);
+    assert.ok(objs.includes('table:Sales:Penjualan'), objs.join(' | '));
+    assert.ok(objs.includes('expression:Srv:Server DWH'), objs.join(' | '));
+    assert.ok(!objs.some((o) => o.startsWith('table:Dim')), 'unchanged tables are left out');
+  });
+});

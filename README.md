@@ -111,9 +111,14 @@ menjalankannya di `<iframe srcdoc>`. Editor mendeteksi host lewat `window.parent
 - **Input** diambil dari model yang sedang dibuka di SIDIK; langkah 1 menjadi **Model** dengan tombol *Muat ulang dari SIDIK*.
   Script (paste/file) dipakai apa adanya. Model berbentuk folder (PBIP, pbi-tools, .zip, Fabric, Report Server) digabung
   menjadi satu dokumen (`src/core/multifile.js`, baris penanda per file), sehingga semua tabel tampil dalam satu grid.
-- **Output** untuk folder: **Download ZIP** berisi hanya file yang berubah (path relatif ke folder `definition`/`Model`),
-  plus download per file. Diff menampilkan nama file dan nomor baris per file. Model di SIDIK, Fabric, atau Report
-  Server tidak pernah diubah.
+- **Output** untuk folder:
+  - **Copy script untuk TMDL view**: `createOrReplace` berisi hanya tabel dan expression yang berubah (file model
+    diindentasi satu tab, termasuk isi blok ```` ``` ````, seperti cara Desktop sendiri). Untuk PBIX/PBIP yang terbuka di
+    Power BI Desktop atau Desktop for Report Server: TMDL view → tab baru → Paste → Apply → Save.
+  - **Download ZIP** berisi hanya file yang berubah (path relatif ke folder `definition`/`Model`), plus download per file.
+  - Bila file model berasal dari ekstrak pbi-tools (PBIX dari Desktop, Report Server), muncul peringatan untuk
+    membandingkan script dengan script tabel yang sama dari TMDL view sebelum Apply pertama kali.
+  - Diff menampilkan nama file dan nomor baris per file. Model di SIDIK, Fabric, atau Report Server tidak pernah diubah.
 - **AI**: tidak ada kolom API key. Key Gemini/Claude/Copilotku dibaca langsung dari Ask AI SIDIK setiap kali dipakai.
   **⚙ AI** menjadi *Opsi AI editor*: model khusus editor (default Flash-Lite, lalu Haiku; Opus tidak pernah dipilih
   otomatis), bahasa, konteks bisnis, sensor M, dan persetujuan.
@@ -128,7 +133,7 @@ Setelah mengubah editor: `npm test && npm run build`, lalu di repo SIDIK jalanka
 Butuh Node.js ≥ 18. Tidak ada `npm install` karena tidak ada dependency.
 
 ```bash
-npm test         # node --test (126 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
+npm test         # node --test (128 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
 npm run build    # menghasilkan dist/tmdl-description-editor.html
 ```
 

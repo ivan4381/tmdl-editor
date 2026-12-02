@@ -7,7 +7,7 @@ import { splitText, truncate, BOM } from '../core/text.js';
 import { progress } from '../core/items.js';
 import { h, clear, toast, downloadText, copyText, fmt } from './dom.js';
 import { baseName } from './tools.js';
-import { changedFiles, lineMap, markerIndex } from '../core/multifile.js';
+import { changedFiles, lineMap, markerIndex, tmdlViewScript, isScriptable } from '../core/multifile.js';
 import { buildZip } from '../core/zip.js';
 
 const DIFF_LINE_MAX = 2000;
@@ -93,13 +93,28 @@ export function initOutput(app, root) {
   }
 
   /** Output of a folder model (many files): changed files as a ZIP, one download per file. */
+  /** Output of a folder model (many files): a TMDL view script of the changed files, or the files as a ZIP. */
   function multiCard(doc, output, validation, status) {
     const changed = validation.ok ? changedFiles(doc.text, output, doc.multi) : [];
-    const zipName = baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.descriptions.zip';
+    const base = baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, ''));
+    const scriptFiles = changed.filter((f) => isScriptable(f.path));
+    const script = scriptFiles.length ? tmdlViewScript(scriptFiles) : '';
+    const copyBtn = h('button', {
+      type: 'button', class: 'btn primary', id: 'copy-script', disabled: !script,
+      text: `Copy script untuk TMDL view (${fmt(scriptFiles.length)} file)`,
+      onclick: async () => {
+        const ok = await copyText(script);
+        toast(ok ? 'Script disalin. Di Power BI Desktop: TMDL view → tab baru → Paste → Apply, lalu Save.' : 'Gagal menyalin. Pakai Download script.', ok ? 'ok' : 'error');
+      },
+    });
+    const dlScript = h('button', {
+      type: 'button', class: 'btn', id: 'download-script', disabled: !script, text: 'Download script .tmdl',
+      onclick: () => downloadText(base + '.descriptions.tmdl', script),
+    });
     const zipBtn = h('button', {
-      type: 'button', class: 'btn primary', id: 'download-zip', disabled: !changed.length,
+      type: 'button', class: 'btn', id: 'download-zip', disabled: !changed.length,
       text: `Download ZIP (${fmt(changed.length)} file berubah)`,
-      onclick: () => downloadText(zipName, buildZip(changed.map((f) => ({ name: f.path, data: f.text }))), 'application/zip'),
+      onclick: () => downloadText(base + '.descriptions.zip', buildZip(changed.map((f) => ({ name: f.path, data: f.text }))), 'application/zip'),
     });
     const list = h('ul', { class: 'doc-list', id: 'changed-files' }, changed.map((f) => h('li', null,
       h('span', { class: 'dot ok' }),
@@ -108,15 +123,21 @@ export function initOutput(app, root) {
     return h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h1', { text: 'Output' }), h('span', { class: 'muted', text: doc.name })),
       status,
-      h('div', { class: 'actions' }, zipBtn),
+      doc.extractedBy === 'pbi-tools' && script ? h('div', { class: 'banner warn', id: 'pbitools-note' },
+        h('strong', { text: 'Script disusun dari ekstrak pbi-tools. ' }),
+        'Sebelum Apply yang pertama kali, bandingkan dengan script tabel yang sama dari TMDL view (seret tabel itu ke TMDL view): isinya harus sama kecuali deskripsi. Bila pbi-tools versi lama melewatkan properti baru, Apply akan menghapus properti itu.') : null,
+      h('div', { class: 'actions' }, copyBtn, dlScript, zipBtn),
       changed.length ? list : h('p', { class: 'muted', text: 'Belum ada file yang berubah.' }),
       h('details', { class: 'guide', open: true },
-        h('summary', { text: 'Cara memakai hasilnya' }),
+        h('summary', { text: 'Cara menerapkan' }),
         h('ol', null,
-          h('li', { text: 'Model ini terdiri dari banyak file .tmdl (folder PBIP / pbi-tools). ZIP hanya berisi file yang berubah, dengan path yang sama seperti di folder model.' }),
-          h('li', { text: 'Untuk PBIP: tutup Power BI Desktop, simpan salinan folder (atau commit git), lalu ekstrak ZIP ke folder definition model (<nama>.SemanticModel/definition; untuk pbi-tools: folder Model) dan timpa file yang sama. Buka lagi file .pbip.' }),
-          h('li', { text: 'Model dari Fabric atau Report Server tidak diubah di server. Berikan file ini ke pemilik PBIP-nya, atau pakai Excel deskripsi (tombol Excel di langkah Edit) sebagai dokumentasi.' }),
-          h('li', { text: 'Teks file ditulis dengan line ending LF; Power BI Desktop menerima LF maupun CRLF.' }))));
+          h('li', null, h('strong', { text: 'File yang terbuka di Power BI Desktop (PBIX atau PBIP, termasuk Desktop for Report Server): ' }),
+            'simpan dulu (Save, atau commit git untuk PBIP). Klik Copy script, buka TMDL view, buat tab baru, Paste, lalu Apply. Hanya tabel dan expression yang berubah yang di-Apply; tidak ada refresh data. Setelah itu Save.'),
+          h('li', null, h('strong', { text: 'PBIP yang tidak sedang terbuka: ' }),
+            'ekstrak ZIP ke folder definition model (<nama>.SemanticModel/definition; untuk pbi-tools: folder Model) dan timpa file yang sama, lalu buka file .pbip.'),
+          h('li', null, h('strong', { text: 'Model dari Fabric atau Report Server: ' }),
+            'model di server tidak diubah. Buka PBIX-nya di Power BI Desktop dan pakai script di atas, lalu publish/upload ulang; atau berikan script/ZIP ke pemilik model.'),
+          h('li', { text: 'Script dan file ditulis dengan line ending LF; Power BI Desktop menerima LF maupun CRLF.' }))));
   }
 
   function guide() {

@@ -394,6 +394,13 @@ Validator tidak sekadar menghapus semua baris `///`, karena komentar DAX `///` d
   Standard memakai campuran 82% dengan warna teks; latar chip tipe di Dark 14%. Editor mandiri tidak berubah (tanpa `data-skin`).
 - Sidebar tabel/query kini `role="navigation"` + `aria-current` (sebelumnya listbox berisi tombol grup, ditandai axe).
 - Clipboard di `file://`: iframe butuh `allow="clipboard-write *"` (tanpa wildcard diblokir permissions policy).
+- **Script TMDL view dari model folder** (`tmdlViewScript`): file yang berubah (kecuali `model.tmdl`, `database.tmdl`,
+  `cultures/`) dibungkus `createOrReplace` dengan satu tab tambahan per baris tidak kosong, termasuk isi blok ```` ``` ````.
+  Dasarnya: Desktop menulis measure ber-fence yang sama di kedalaman 3 (script model) dan 1 (file PBIP) dengan isi fence
+  ikut bergeser (fixture 17). Test memastikan script terbaca kembali menjadi objek dan deskripsi yang sama. Host memberi
+  `extractedBy: 'pbi-tools'` untuk PBIX dari Desktop dan Report Server; editor lalu meminta pengguna membandingkan dengan
+  script dari TMDL view sebelum Apply pertama (pbi-tools 1.2/AMO 19.87 bisa melewatkan properti TOM yang lebih baru).
+  **Perlu uji Apply manual** di Desktop.
 
 ---
 

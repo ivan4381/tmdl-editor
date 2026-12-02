@@ -10,6 +10,7 @@
  * @property {string} source    where the host got it (Clipboard, TMDL, Folder, Fabric · GCS, …)
  * @property {{path:string, text:string}[]} docs
  * @property {string=} note     shown above the editor (e.g. "script reconstructed")
+ * @property {string=} extractedBy  'pbi-tools' when the files come from a pbi-tools extract of a PBIX
  */
 
 /**

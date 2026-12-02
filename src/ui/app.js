@@ -36,6 +36,7 @@ import { h } from './dom.js';
  * @property {Map<string, any>} refactors  query key → AI refactor result (session only, never written to TMDL)
  * @property {import('../core/multifile.js').MultiFile|null} multi  set when the text joins many .tmdl files (hosted folder models)
  * @property {string} note        warning from the host about the input (shown in the summary)
+ * @property {string} extractedBy  'pbi-tools' when the host's model files came from a pbi-tools extract (PBIX)
  */
 
 /** Editable entries of the Power Query view: expression descriptions and step descriptions. */
@@ -85,7 +86,7 @@ const app = {
 
   /**
    * Parse new sources and replace the current documents.
-   * @param {{name:string, text:string, fromFile:boolean, multi?:any, note?:string}[]} sources
+   * @param {{name:string, text:string, fromFile:boolean, multi?:any, note?:string, extractedBy?:string}[]} sources
    */
   loadDocs(sources) {
     saveNow.flush();
@@ -114,6 +115,7 @@ const app = {
         refactors: new Map(),
         multi: s.multi || null,
         note: s.note || '',
+        extractedBy: s.extractedBy || '',
       };
     });
     this.active = 0;
@@ -283,8 +285,13 @@ function loadFromHost(force = false) {
     ? { ...combineFiles(input.docs), name: `${input.name} (${fmt(input.docs.length)} file)`, fromFile: true }
     : { text: input.docs[0].text, name: input.name || input.docs[0].path, fromFile: true, multi: null };
   const cur = app.doc();
-  if (!force && cur && cur.text === source.text) return true;
-  app.loadDocs([{ ...source, note: input.note || '' }]);
+  if (!force && cur && cur.text === source.text) {
+    // same model text (edits stay), but the source may differ (e.g. the same model as PBIX, then as PBIP)
+    cur.extractedBy = input.extractedBy || '';
+    cur.note = input.note || '';
+    return true;
+  }
+  app.loadDocs([{ ...source, note: input.note || '', extractedBy: input.extractedBy || '' }]);
   app.goto(app.doc() && app.doc().parsed.objects.length ? 'edit' : 'input');
   return true;
 }

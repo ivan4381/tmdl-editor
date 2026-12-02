@@ -102,3 +102,27 @@ export function lineMap(lines) {
   }
   return out;
 }
+
+/**
+ * A TMDL view script (`createOrReplace`) holding the changed files, for a PBIX open in Power BI Desktop.
+ *
+ * Model files (tables/*.tmdl, expressions.tmdl, …) keep their objects at depth 0; a script nests them one level
+ * under `createOrReplace`, so every non-empty line gets one leading tab. That includes the body of ``` blocks:
+ * TMDL reads fenced text relative to the object's own indentation (Power BI Desktop scripts the same measure at
+ * depth 3 in a model script and at depth 1 in a PBIP file, with its fenced body shifted the same way).
+ * Truly empty lines stay empty (blank lines are part of an expression either way).
+ * Only files whose objects are tables or model-level children belong in it; model.tmdl / database.tmdl never change
+ * here (descriptions live on tables, columns, measures and expressions).
+ * @param {{path:string, text:string}[]} changed
+ * @returns {string} LF line endings (TMDL view accepts LF)
+ */
+export function tmdlViewScript(changed) {
+  const parts = changed.map((f) => String(f.text).replace(/\r\n?/g, '\n').replace(/\n+$/, '')
+    .split('\n').map((l) => (l === '' ? '' : '\t' + l)).join('\n'));
+  return 'createOrReplace\n\n' + parts.join('\n\n') + '\n';
+}
+
+/** Files a TMDL view script can carry (model children), by path. */
+export function isScriptable(path) {
+  return !/(^|\/)(database|model)\.tmdl$/i.test(path) && !/(^|\/)cultures\//i.test(path);
+}
