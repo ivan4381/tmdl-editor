@@ -32,6 +32,10 @@ export function initAi(app, ctx) {
     maskM: !!app.prefs.aiMaskM,
     consent: !!app.prefs.aiConsent,
     running: false,
+    /** bulk fill choices kept while the editor is open ("overwrite all" is never stored in prefs) */
+    bulkMode: 'empty',
+    /** @type {{scope:string, mode:string, incQuery:boolean}|null} */
+    bulkM: null,
     /** token usage since the page was opened */
     usage: { input: 0, output: 0, requests: 0 },
   };
@@ -80,8 +84,12 @@ export function initAi(app, ctx) {
   const ready = () => ai.consent && hasKey() && !!ai.model && !!ai.keys[providerOf(ai.model)];
 
   // ---------- settings ----------
-  function openSettings(onSaved) {
-    if (host) return openHostedSettings(onSaved);
+  /**
+   * @param {() => void} [onSaved]  called after Simpan
+   * @param {() => void} [onBack]   called after Batal (e.g. reopen the bulk dialog with its choices)
+   */
+  function openSettings(onSaved, onBack) {
+    if (host) return openHostedSettings(onSaved, onBack);
     openModal('Pengaturan AI', (close) => {
       const consent = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-consent' }));
       consent.checked = ai.consent;
@@ -199,13 +207,13 @@ export function initAi(app, ctx) {
         err,
         ai.usage.requests ? h('p', { class: 'muted small', id: 'ai-session-usage' },
           `Pemakaian token sejak halaman dibuka: ${formatUsage(ai.usage)} · ${fmt(ai.usage.requests)} permintaan`) : '',
-        h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })),
+        h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: () => { close(); if (onBack) onBack(); } })),
       ];
     });
   }
 
   /** Hosted settings: keys come from the host; the editor picks its own model (default: not Opus). */
-  function openHostedSettings(onSaved) {
+  function openHostedSettings(onSaved, onBack) {
     openModal('Opsi AI editor', (close) => {
       const consent = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'ai-consent' }));
       consent.checked = ai.consent;
@@ -318,7 +326,7 @@ export function initAi(app, ctx) {
         err,
         ai.usage.requests ? h('p', { class: 'muted small', id: 'ai-session-usage' },
           `Pemakaian token sejak editor dibuka: ${formatUsage(ai.usage)} · ${fmt(ai.usage.requests)} permintaan`) : '',
-        h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })),
+        h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: () => { close(); if (onBack) onBack(); } })),
       ];
     });
   }
@@ -431,7 +439,15 @@ export function initAi(app, ctx) {
         selected.length ? h('option', { value: 'selected', text: `Yang dicentang (${fmt(selected.length)})` }) : null));
       const modeEmpty = /** @type {HTMLInputElement} */ (h('input', { type: 'radio', name: 'ai-mode', id: 'ai-mode-empty', value: 'empty' }));
       const modeAll = /** @type {HTMLInputElement} */ (h('input', { type: 'radio', name: 'ai-mode', id: 'ai-mode-all', value: 'all' }));
-      modeEmpty.checked = true;
+      // remembered: the scope across sessions (prefs), "overwrite all" only while the editor is open
+      const savedScope = app.prefs.aiBulkScope;
+      scope.value = [...scope.options].some((o) => o.value === savedScope) ? savedScope : 'all';
+      modeEmpty.checked = ai.bulkMode !== 'all';
+      modeAll.checked = ai.bulkMode === 'all';
+      const remember = () => {
+        if (scope.value !== app.prefs.aiBulkScope) app.savePrefs({ aiBulkScope: scope.value });
+        ai.bulkMode = modeAll.checked ? 'all' : 'empty';
+      };
       const summary = h('p', { class: 'ai-summary' });
       const startBtn = h('button', { type: 'button', class: 'btn primary', id: 'ai-start' });
       const body = h('div');
@@ -457,7 +473,7 @@ export function initAi(app, ctx) {
         startBtn.textContent = `Mulai (${fmt(list.length)} objek)`;
         /** @type {HTMLButtonElement} */ (startBtn).disabled = list.length === 0;
       };
-      for (const el of [scope, modeEmpty, modeAll]) el.addEventListener('change', update);
+      for (const el of [scope, modeEmpty, modeAll]) el.addEventListener('change', () => { remember(); update(); });
 
       startBtn.addEventListener('click', () => {
         const list = targets();
@@ -475,7 +491,7 @@ export function initAi(app, ctx) {
             h('label', { class: 'check', for: 'ai-mode-all' }, modeAll, ' Semua objek (timpa deskripsi yang sudah ada)')),
           summary,
           h('p', { class: 'muted small' }, 'Model: ', h('strong', { text: modelLabel() }), ' · ',
-            h('button', { type: 'button', class: 'link-btn', text: 'ubah pengaturan AI', onclick: () => openSettings(openBulk) })),
+            h('button', { type: 'button', class: 'link-btn', text: 'ubah pengaturan AI', onclick: () => { remember(); openSettings(openBulk, openBulk); } })),
           h('div', { class: 'actions' }, startBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })));
         update();
       }
@@ -653,12 +669,15 @@ export function initAi(app, ctx) {
       const scope = /** @type {HTMLSelectElement} */ (h('select', { id: 'aim-scope' },
         h('option', { value: 'all', text: `Semua query (${fmt(doc.queries.length)})` }),
         opt.current ? h('option', { value: 'current', text: `Query ini: ${queryLabel(opt.current)}` }) : null));
-      if (opt.current) scope.value = 'current';
+      const memo = ai.bulkM || {};
+      if (opt.current) scope.value = memo.scope === 'all' ? 'all' : 'current';
       const modeEmpty = /** @type {HTMLInputElement} */ (h('input', { type: 'radio', name: 'aim-mode', id: 'aim-mode-empty' }));
       const modeAll = /** @type {HTMLInputElement} */ (h('input', { type: 'radio', name: 'aim-mode', id: 'aim-mode-all' }));
-      modeEmpty.checked = true;
+      modeEmpty.checked = memo.mode !== 'all';
+      modeAll.checked = memo.mode === 'all';
       const incQuery = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'aim-inc-query' }));
-      incQuery.checked = true;
+      incQuery.checked = memo.incQuery !== false;
+      const rememberM = () => { ai.bulkM = { scope: scope.value, mode: modeAll.checked ? 'all' : 'empty', incQuery: incQuery.checked }; };
       const summary = h('p', { class: 'ai-summary' });
       const startBtn = h('button', { type: 'button', class: 'btn primary', id: 'aim-start' });
       const body = h('div');
@@ -702,7 +721,7 @@ export function initAi(app, ctx) {
         startBtn.textContent = `Mulai (${fmt(keys.length)})`;
         /** @type {HTMLButtonElement} */ (startBtn).disabled = keys.length === 0;
       };
-      for (const el of [scope, modeEmpty, modeAll, incQuery]) el.addEventListener('change', update);
+      for (const el of [scope, modeEmpty, modeAll, incQuery]) el.addEventListener('change', () => { rememberM(); update(); });
 
       startBtn.addEventListener('click', () => {
         const p = plan();
@@ -721,7 +740,7 @@ export function initAi(app, ctx) {
             h('label', { class: 'check', for: 'aim-inc-query' }, incQuery, ' Termasuk deskripsi query (untuk query tabel = deskripsi tabel)')),
           summary,
           h('p', { class: 'muted small' }, 'Model: ', h('strong', { text: modelLabel() }), ai.maskM ? ' · URL/server/path disensor' : ' · kode M dikirim tanpa sensor', ' · ',
-            h('button', { type: 'button', class: 'link-btn', text: 'ubah pengaturan AI', onclick: () => openSettings(() => openBulkM(opt)) })),
+            h('button', { type: 'button', class: 'link-btn', text: 'ubah pengaturan AI', onclick: () => { rememberM(); openSettings(() => openBulkM(opt), () => openBulkM(opt)); } })),
           h('div', { class: 'actions' }, startBtn, h('button', { type: 'button', class: 'btn ghost', text: 'Batal', onclick: close })));
         update();
       }
