@@ -116,8 +116,12 @@ menjalankannya di `<iframe srcdoc>`. Editor mendeteksi host lewat `window.parent
     diindentasi satu tab, termasuk isi blok ```` ``` ````, seperti cara Desktop sendiri). Untuk PBIX/PBIP yang terbuka di
     Power BI Desktop atau Desktop for Report Server: TMDL view → tab baru → Paste → Apply → Save.
   - **Download ZIP** berisi hanya file yang berubah (path relatif ke folder `definition`/`Model`), plus download per file.
-  - Bila file model berasal dari ekstrak pbi-tools (PBIX dari Desktop, Report Server), muncul peringatan untuk
-    membandingkan script dengan script tabel yang sama dari TMDL view sebelum Apply pertama kali.
+  - **Model yang dibaca lewat pbi-tools** (PBIX dari Desktop, Report Server): pbi-tools tidak menyertakan `lineageTag`,
+    jadi script dan ZIP dari file itu **tidak ditawarkan** (Apply akan mengubah identitas objek). Sebagai gantinya:
+    seret tabel yang diubah (atau seluruh Semantic model) ke TMDL view, Copy, tempel di editor, klik **Pasang deskripsi**,
+    lalu **Copy script hasil** → TMDL view → Apply. Hasilnya identik byte-per-byte dengan script Desktop kecuali baris
+    deskripsi (`src/core/merge.js`); perubahan untuk objek yang tidak ada di script yang ditempel dilaporkan.
+    Untuk model folder lain, cara ini tersedia sebagai opsi.
   - Diff menampilkan nama file dan nomor baris per file. Model di SIDIK, Fabric, atau Report Server tidak pernah diubah.
 - **AI**: tidak ada kolom API key. Key Gemini/Claude/Copilotku dibaca langsung dari Ask AI SIDIK setiap kali dipakai.
   **⚙ AI** menjadi *Opsi AI editor*: model khusus editor (default Flash-Lite, lalu Haiku; Opus tidak pernah dipilih
@@ -133,14 +137,14 @@ Setelah mengubah editor: `npm test && npm run build`, lalu di repo SIDIK jalanka
 Butuh Node.js ≥ 18. Tidak ada `npm install` karena tidak ada dependency.
 
 ```bash
-npm test         # node --test (128 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
+npm test         # node --test (130 test): parser, writer, validator, M, refactor, klasifikasi, xlsx, AI (fetch tiruan, tanpa jaringan)
 npm run build    # menghasilkan dist/tmdl-description-editor.html
 ```
 
 Struktur:
 
 ```
-src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, multifile, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
+src/core/   pure functions tanpa DOM: text, names, parser, mquery, refactor, classify, multifile, merge, writer, validator, diff, zip, xlsx, sheet, bulk, items, ai-prompt
 src/ai/     klien AI BYOK (Gemini, Claude, Copilotku via Worker) lewat fetch; dipanggil hanya dari src/ui/ai.js
 src/ui/     DOM: app (state), host (mode tersemat), input-panel, grid, mquery-panel, side-groups (sidebar berkelompok), tools (Excel/bulk/replace),
             ai (pengaturan, ✨, isi massal, refactor, pemakaian token), output-panel, storage, dom

@@ -9,6 +9,7 @@ import { h, clear, toast, downloadText, copyText, fmt } from './dom.js';
 import { baseName } from './tools.js';
 import { changedFiles, lineMap, markerIndex, tmdlViewScript, isScriptable } from '../core/multifile.js';
 import { buildZip } from '../core/zip.js';
+import { mergeIntoScript, keyLabel, tablesNeeded } from '../core/merge.js';
 
 const DIFF_LINE_MAX = 2000;
 const MAX_HUNKS = 300;
@@ -55,8 +56,13 @@ export function initOutput(app, root) {
           e.actual !== undefined ? h('div', { class: 'mono small' }, 'didapat: ', truncate(e.actual, 300)) : null))));
 
     if (doc.multi) {
-      body.append(multiCard(doc, output, validation, status));
-      body.append(diffView(doc.text, output, doc.multi));
+      // pbi-tools leaves out lineageTag: files from it must not be applied; the edits go onto Desktop's own script
+      if (doc.extractedBy === 'pbi-tools') body.append(mergeCard(doc, validation, status, true));
+      else {
+        body.append(multiCard(doc, output, validation, status));
+        body.append(mergeCard(doc, validation, null, false));
+      }
+      if (doc.extractedBy !== 'pbi-tools' || !doc.merge) body.append(diffView(doc.text, output, doc.multi));
       return;
     }
 
@@ -138,6 +144,84 @@ export function initOutput(app, root) {
           h('li', null, h('strong', { text: 'Model dari Fabric atau Report Server: ' }),
             'model di server tidak diubah. Buka PBIX-nya di Power BI Desktop dan pakai script di atas, lalu publish/upload ulang; atau berikan script/ZIP ke pemilik model.'),
           h('li', { text: 'Script dan file ditulis dengan line ending LF; Power BI Desktop menerima LF maupun CRLF.' }))));
+  }
+
+  /** Readable name for an entry key, using the doc's own names (proper case). */
+  function entryLabel(doc, key) {
+    const it = doc.byKey.get(key);
+    if (it) return it.type === 'table' ? `tabel ${it.table}` : `${it.type === 'column' ? 'kolom' : 'measure'} ${it.table} › ${it.name}`;
+    const ex = doc.parsed.objects.find((o) => o.key === key && o.type === 'expression');
+    return ex ? `query ${ex.name}` : keyLabel(key);
+  }
+
+  /**
+   * Put the edits onto a script pasted from TMDL view (Desktop's own serialization: lineageTag and every other
+   * property kept). Primary output for models read through pbi-tools; an option for the other folder models.
+   */
+  function mergeCard(doc, validation, status, primary) {
+    const edits = doc.edits;
+    const need = tablesNeeded(edits);
+    const tableNames = need.tables.map((lc) => (doc.tables.find((t) => t.key === lc) || { name: lc }).name);
+    const input = /** @type {HTMLTextAreaElement} */ (h('textarea', {
+      class: 'input-text merge-input', id: 'merge-input', spellcheck: false, autocomplete: 'off', wrap: 'off',
+      placeholder: 'Tempel di sini script dari TMDL view (Ctrl+V)…', 'aria-label': 'Script dari TMDL view',
+    }));
+    input.value = doc.merge ? doc.merge.text : '';
+    const result = h('div', { id: 'merge-result' });
+    const run = () => {
+      clear(result);
+      const text = input.value;
+      if (!text.trim()) { doc.merge = null; return; }
+      const r = mergeIntoScript(text, edits);
+      doc.merge = { text };
+      const ok = r.validation.ok && r.applied.length > 0;
+      result.append(
+        r.validation.ok
+          ? h('div', { class: r.applied.length ? 'banner ok' : 'banner warn', id: 'merge-status' },
+            h('strong', { text: r.applied.length ? `✓ ${fmt(r.applied.length)} deskripsi dipasang.` : 'Tidak ada perubahan yang cocok dengan script ini.' }),
+            r.applied.length ? ' Selain baris deskripsi, script identik dengan yang ditempel (lineageTag dan properti lain tetap).' : ' Pastikan tabel yang diubah ikut di-script.')
+          : h('div', { class: 'banner error', id: 'merge-status' }, h('strong', { text: '✕ Validasi gagal. Copy diblokir.' }),
+            ' ', r.validation.errors.slice(0, 3).map((e) => e.message).join(' · ')),
+        r.missing.length ? h('div', { class: 'banner warn', id: 'merge-missing' },
+          h('strong', { text: `${fmt(r.missing.length)} perubahan tidak ada di script yang ditempel: ` }),
+          r.missing.slice(0, 12).map((k) => entryLabel(doc, k)).join(', ') + (r.missing.length > 12 ? `, …(+${fmt(r.missing.length - 12)})` : '') + '. ',
+          'Script tabel/expression itu juga lalu tempel di sini (boleh seluruh Semantic model).') : null,
+        h('div', { class: 'actions' },
+          h('button', {
+            type: 'button', class: 'btn primary', id: 'merge-copy', disabled: !ok, text: 'Copy script hasil',
+            onclick: async () => {
+              const out = r.output.startsWith(BOM) ? r.output.slice(1) : r.output;
+              const done = await copyText(out);
+              toast(done ? 'Script disalin. TMDL view → tab baru → Paste → Apply, lalu Save.' : 'Gagal menyalin. Pakai Download.', done ? 'ok' : 'error');
+            },
+          }),
+          h('button', { type: 'button', class: 'btn', id: 'merge-download', disabled: !ok, text: 'Download .tmdl',
+            onclick: () => downloadText(baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.descriptions.tmdl', r.output) })),
+        r.applied.length && r.validation.ok ? diffView(text, r.output) : null);
+    };
+    input.addEventListener('input', () => { if (!input.value.trim()) { clear(result); doc.merge = null; } });
+    const card = h(primary ? 'div' : 'details', { class: primary ? 'card' : 'card merge-alt', id: 'merge-card' },
+      primary
+        ? h('div', { class: 'card-head' }, h('h1', { text: 'Output' }), h('span', { class: 'muted', text: doc.name }))
+        : h('summary', { text: 'Atau: pasang deskripsi ke script dari TMDL view (lineageTag dan properti lain dijamin sama)' }),
+      status,
+      primary ? h('div', { class: 'banner info', id: 'merge-why' },
+        h('strong', { text: 'Model ini dibaca lewat pbi-tools, ' }),
+        'yang tidak menyertakan lineageTag (dan mungkin properti baru lain). Script dari file itu akan mengubah identitas objek di model, jadi deskripsi dipasang ke script asli dari Power BI Desktop.') : null,
+      edits.size ? h('ol', { class: 'merge-steps' },
+        h('li', null, 'Di Power BI Desktop buka ', h('strong', { text: 'TMDL view' }), ', lalu seret ke editor: ',
+          tableNames.length ? h('strong', { text: tableNames.join(', ') }) : null,
+          need.expressions ? (tableNames.length ? ' dan ' : '') : null,
+          need.expressions ? h('strong', { text: 'seluruh Semantic model' }) : null,
+          need.expressions ? ' (expression/parameter hanya ikut bila seluruh model di-script).' : ' (atau seluruh Semantic model).'),
+        h('li', { text: 'Klik di editor TMDL view, Ctrl+A, Ctrl+C, lalu tempel di kotak di bawah dan klik "Pasang deskripsi".' }),
+        h('li', { text: 'Copy script hasil → buat tab baru di TMDL view → Paste → Apply. Tidak ada refresh data. Lalu Save.' }))
+        : h('p', { class: 'muted', text: 'Belum ada deskripsi yang diubah.' }),
+      input,
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: primary ? 'btn primary' : 'btn', id: 'merge-btn', disabled: !edits.size, text: 'Pasang deskripsi', onclick: run })),
+      result);
+    if (doc.merge) run();
+    return card;
   }
 
   function guide() {

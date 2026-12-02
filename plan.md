@@ -401,6 +401,11 @@ Validator tidak sekadar menghapus semua baris `///`, karena komentar DAX `///` d
   `extractedBy: 'pbi-tools'` untuk PBIX dari Desktop dan Report Server; editor lalu meminta pengguna membandingkan dengan
   script dari TMDL view sebelum Apply pertama (pbi-tools 1.2/AMO 19.87 bisa melewatkan properti TOM yang lebih baru).
   **Perlu uji Apply manual** di Desktop.
+- **Uji pengguna: script dari ekstrak pbi-tools kehilangan `lineageTag`** (dibandingkan dengan script tabel dari TMDL
+  view). Apply akan mengganti identitas objek (composite model, deployment pipeline/Git terdampak). Karena itu untuk
+  `extractedBy: 'pbi-tools'` script/ZIP tidak ditawarkan; editor memasang deskripsi ke **script asli dari TMDL view** yang
+  ditempel pengguna (`mergeIntoScript`: edit per key ke objek dengan nama sama, validator terhadap script tempelan,
+  key yang tidak ada dilaporkan). PBIP tetap memakai script dari file (ditulis Desktop sendiri, lineageTag ada).
 
 ---
 

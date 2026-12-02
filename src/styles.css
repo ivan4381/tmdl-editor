@@ -657,3 +657,9 @@ pre.expr .m-comment { opacity: 1; }
 :root[data-skin="sidik"][data-theme="standard"] :is(.link-btn, .code-details summary, .subtab.active) { color: color-mix(in srgb, var(--s-accent) 82%, var(--s-fg)); }
 :root[data-skin="sidik"][data-theme="standard"] .banner.ok { color: color-mix(in srgb, var(--s-ok) 82%, var(--s-fg)); }
 :root[data-skin="sidik"][data-theme="dark"] .type-badge { background: color-mix(in srgb, var(--chip-fg) 14%, var(--s-bg-solid)); }
+/* merge into a TMDL view script (model read through pbi-tools) */
+.merge-input { min-height: 180px; margin-top: 8px; }
+.merge-steps { margin: 8px 0; padding-left: 20px; }
+.merge-alt > summary { cursor: pointer; font-weight: 600; }
+.merge-alt[open] > summary { margin-bottom: 8px; }
+#merge-why, #merge-status, #merge-missing { display: block; }
