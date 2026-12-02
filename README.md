@@ -83,8 +83,8 @@ Catatan:
   dengan placeholder (`<URL_1>`, `<SERVER_1>`, …) sebelum dikirim.
 - Sidebar query dikelompokkan seperti sidebar tabel (lihat di atas), kategorinya bisa di-collapse dan berwarna aksen.
   Query yang deskripsinya sudah diubah ditandai **titik oranye**.
-- Tabel step menampilkan potongan kode tiap step; arahkan kursor untuk melihat tooltip, atau klik **selengkapnya** bila
-  kode terpotong. **Kode M lengkap** di bawahnya selalu menampilkan deskripsi step terkini (termasuk yang baru diisi atau diubah
+- Tabel step menampilkan potongan kode tiap step; klik **selengkapnya** bila kode terpotong (tanpa tooltip, juga untuk
+  ekspresi DAX di grid). **Kode M lengkap** di bawahnya selalu menampilkan deskripsi step terkini (termasuk yang baru diisi atau diubah
   di layar). Komentar M ditampilkan berwarna hijau di semua tampilan kode (pratinjau, kode lengkap, hasil refactor, diff).
 - Diuji manual di Power BI Desktop: komentar step tampil sebagai deskripsi step; Apply tidak menghapus data dan tidak
   meminta refresh; deskripsi tabel dan expression tampil di Query properties.

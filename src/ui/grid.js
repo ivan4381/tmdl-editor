@@ -327,7 +327,7 @@ export function initGrid(app, root) {
     let exprCell = null;
     if (it.expression) {
       const s = exprSummary(it.expression);
-      const pre = h('pre', { class: 'expr', title: s.full.length < 4000 ? s.full : s.full.slice(0, 4000) + '\n…', text: s.short });
+      const pre = h('pre', { class: 'expr', text: s.short }); // no tooltip: the full code opens with "selengkapnya"
       const btn = h('button', { type: 'button', class: 'link-btn', text: 'selengkapnya', hidden: !s.more });
       btn.addEventListener('click', () => {
         const open = pre.classList.toggle('expanded');

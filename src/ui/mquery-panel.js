@@ -242,12 +242,12 @@ export function initMPanel(app, root) {
     return { ta, meta };
   }
 
-  /** Step code snippet: full code as tooltip, "selengkapnya" whenever the snippet is cut off. */
+  /** Step code snippet: "selengkapnya" shows the full code whenever the snippet is cut off (no tooltip). */
   function codePreview(code) {
     const lines = code.split('\n');
     const short = lines.slice(0, CODE_PREVIEW_LINES).map((l) => truncate(l, LINE_MAX)).join('\n');
     const full = lines.map((l) => truncate(l, LINE_MAX)).join('\n');
-    const pre = setCode(h('pre', { class: 'expr', title: full.length <= 4000 ? full : full.slice(0, 4000) + '\n…' }), short);
+    const pre = setCode(h('pre', { class: 'expr' }), short); // no tooltip: the full code opens with "selengkapnya"
     const btn = h('button', { type: 'button', class: 'link-btn', text: 'selengkapnya', hidden: lines.length <= CODE_PREVIEW_LINES });
     btn.addEventListener('click', () => {
       const open = pre.classList.toggle('expanded');

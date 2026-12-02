@@ -434,7 +434,7 @@ Tata letak tiga langkah dalam satu halaman, dengan tab/stepper: **1. Input → 2
 
 **Mode Power Query (M)** (tombol mode di atas grid: "Tabel, kolom & measure | Power Query (M)")
 - Sidebar query dikelompokkan Special / Fact / Dimension / Staging / Lainnya / Fungsi & Parameter; query yang tidak dimuat ditulis miring; tag fungsi/parameter; titik oranye untuk query yang deskripsinya diubah; 🛠 untuk query yang punya hasil refactor.
-- Detail query: deskripsi query, tabel step (nama, potongan kode dengan tooltip dan tautan "selengkapnya" bila terpotong, deskripsi, ✨), dan kode M lengkap yang selalu memuat deskripsi step terkini.
+- Detail query: deskripsi query, tabel step (nama, potongan kode dengan tautan "selengkapnya" bila terpotong (tanpa tooltip), deskripsi, ✨), dan kode M lengkap yang selalu memuat deskripsi step terkini.
 - Sub-tab "Deskripsi step" / "Hasil refactor". Hasil refactor: baris aksi (Copy, Download .pq, Refactor ulang), statistik baris/step sebelum → sesudah, pemeriksaan, penjelasan yang bisa dibuka/tutup, diff terhadap kode asli.
 - Komentar M disorot hijau (token `--code-comment`) di semua tampilan kode.
 
@@ -615,4 +615,4 @@ Lihat §3. Jangan dikerjakan tanpa konfirmasi. Ide yang pernah disebut tapi belu
 - **Build** memeriksa sintaks bundel (`new Function(runtime)`, tanpa menjalankan) setelah sebuah deklarasi `const` ganda sempat lolos ke HTML.
 - **Pemakaian token:** dibaca dari laporan provider (`usageMetadata` Gemini, `usage` Claude/Copilotku; token keluar termasuk token berpikir). Ditampilkan sebagai notifikasi untuk satu objek/step/refactor, ringkasan akhir isi massal, dan total sesi di ⚙ AI. Provider yang tidak melapor ditulis "tidak dilaporkan".
 - **Kode M lengkap** di mode Power Query disusun ulang dari baris asli dengan deskripsi step yang sedang diedit (`queryCodeWithDescriptions`), jadi selalu sama dengan yang akan ditulis writer.
-- **Potongan kode step** dipotong dengan CSS; tautan "selengkapnya" hanya muncul bila teks benar-benar terpotong (dicek lewat overflow setelah render), tooltip berisi kode step (dibatasi).
+- **Potongan kode step** dipotong dengan CSS; tautan "selengkapnya" hanya muncul bila teks benar-benar terpotong (dicek lewat overflow setelah render). Tooltip kode step dan ekspresi DAX dihapus atas permintaan pengguna (menutupi isi lain).
