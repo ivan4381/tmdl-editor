@@ -663,3 +663,10 @@ pre.expr .m-comment { opacity: 1; }
 .merge-alt > summary { cursor: pointer; font-weight: 600; }
 .merge-alt[open] > summary { margin-bottom: 8px; }
 #merge-why, #merge-status, #merge-missing { display: block; }
+
+/* Hapus tidak dipakai (hosted) */
+.rm-head .banner { margin: 8px 0; }
+.rm-grid .rm-table-row td { background: var(--surface-2); font-size: 13px; padding: 6px 8px; }
+.rm-grid .row.rm-selected td { background: var(--error-soft); }
+.rm-grid .row.rm-selected .obj-name { text-decoration: line-through; color: var(--error); }
+.rm-grid .row.rm-selected td:first-child { box-shadow: inset 3px 0 0 var(--error); }

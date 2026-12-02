@@ -673,6 +673,13 @@ pre.expr .m-comment { opacity: 1; }
 .merge-alt[open] > summary { margin-bottom: 8px; }
 #merge-why, #merge-status, #merge-missing { display: block; }
 
+/* Hapus tidak dipakai (hosted) */
+.rm-head .banner { margin: 8px 0; }
+.rm-grid .rm-table-row td { background: var(--surface-2); font-size: 13px; padding: 6px 8px; }
+.rm-grid .row.rm-selected td { background: var(--error-soft); }
+.rm-grid .row.rm-selected .obj-name { text-decoration: line-through; color: var(--error); }
+.rm-grid .row.rm-selected td:first-child { box-shadow: inset 3px 0 0 var(--error); }
+
 </style>
 </head>
 <body>
@@ -1895,9 +1902,9 @@ function tmdlViewScript(changed) {
   return 'createOrReplace\n\n' + parts.join('\n\n') + '\n';
 }
 
-/** Files a TMDL view script can carry (model children), by path. */
+/** Files a TMDL view script can carry (model children), by path. Cultures only change when objects are removed. */
 function isScriptable(path) {
-  return !/(^|\/)(database|model)\.tmdl$/i.test(path) && !/(^|\/)cultures\//i.test(path);
+  return !/(^|\/)(database|model)\.tmdl$/i.test(path);
 }
 
 exports.combineFiles = combineFiles; exports.isFileMarker = isFileMarker; exports.markerIndex = markerIndex; exports.splitFiles = splitFiles; exports.changedFiles = changedFiles; exports.lineMap = lineMap; exports.tmdlViewScript = tmdlViewScript; exports.isScriptable = isScriptable;
@@ -6102,6 +6109,414 @@ function validateRoundTrip(original, output) {
 exports.skeleton = skeleton; exports.validateRoundTrip = validateRoundTrip;
 });
 
+__def("core/remover.js", function (exports) {
+// Remove whole measure / calculated column blocks (and the lines that name them in perspectives and translations)
+// from a TMDL text, and build a script that puts them back.
+//
+// Only lines are deleted, never rewritten: the result is the input minus whole line ranges, which
+// checkRemoval() verifies independently. Descriptions are applied afterwards by the writer as usual.
+
+const { splitText, joinText, leadingWhitespace, measureIndent, indentDepth } = __req("core/text.js");
+const { parseTmdl } = __req("core/parser.js");
+const { parseObjectName, quoteName } = __req("core/names.js");
+
+const FENCE_OPEN_RE = /=\s*(`{3,})$/;
+const OBJ_RE = /^(ref\s+)?([A-Za-z]+)(?:\s+(.*))?$/;
+const lc = (s) => String(s).toLowerCase();
+
+/** Name at the start of `rest`: 'quoted ''name''' or a bare token up to whitespace / = / : */
+function readName(rest) {
+  rest = rest.trim();
+  if (rest[0] === "'") {
+    let i = 1;
+    for (; i < rest.length; i++) {
+      if (rest[i] === "'") {
+        if (rest[i + 1] === "'") i++;
+        else break;
+      }
+    }
+    return parseObjectName(rest.slice(0, i + 1));
+  }
+  const m = /^[^\s=:]+/.exec(rest);
+  return m ? m[0] : '';
+}
+
+/**
+ * Per line: blank, inside a ``` fence, or a content line with its depth and (when it looks like one) object keyword + name.
+ * @param {string[]} lines
+ */
+function outline(lines) {
+  const unit = measureIndent(lines);
+  const out = new Array(lines.length);
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence) {
+      out[i] = { fence: true };
+      if (line.trim() === fence) fence = null;
+      continue;
+    }
+    if (line.trim() === '') { out[i] = { blank: true }; continue; }
+    const ws = leadingWhitespace(line);
+    const text = line.slice(ws.length);
+    const o = { depth: indentDepth(ws, unit), text, kw: '', name: '' };
+    if (!text.startsWith('//')) {
+      const m = OBJ_RE.exec(text);
+      if (m && m[3] !== undefined && !/^\s*:/.test(m[3])) { o.kw = m[2]; o.name = readName(m[3]); o.ref = !!m[1]; }
+      else if (m && m[3] === undefined && !m[1]) o.kw = m[2]; // bare section keyword: translations, calculationGroup, …
+      const f = FENCE_OPEN_RE.exec(text.trimEnd());
+      if (f) fence = f[1];
+    }
+    out[i] = o;
+  }
+  return out;
+}
+
+/** Last line of the block that starts at `decl` (children, deeper expression lines, fences, trailing blank lines). */
+function blockEnd(ol, decl) {
+  const d = ol[decl].depth;
+  let j = decl + 1;
+  while (j < ol.length) {
+    const o = ol[j];
+    if (o.fence || o.blank || o.depth > d) j++;
+    else break;
+  }
+  return j - 1;
+}
+
+/**
+ * Line ranges to delete for the given object keys (measure|table|name, column|table|name).
+ * @param {string[]} lines
+ * @param {import('./parser.js').ParseResult} parsed  parse of the same lines
+ * @param {Set<string>} keys
+ * @returns {{ranges:{start:number,end:number,key:string,kind:'object'|'perspective'|'translation'}[], found:Set<string>}}
+ */
+function removalRanges(lines, parsed, keys) {
+  const ol = outline(lines);
+  const ranges = [];
+  const found = new Set();
+  const targets = new Map(); // "table|name" (lower) → key, for perspectives / translations
+  for (const o of parsed.objects) {
+    if (!keys.has(o.key) || !o.editable || (o.type !== 'measure' && o.type !== 'column')) continue;
+    found.add(o.key);
+    targets.set(lc(o.table) + '|' + lc(o.name), o.key);
+    let start = o.descStart;
+    const end = blockEnd(ol, o.declLine);
+    if (end === lines.length - 1) while (start > 0 && ol[start - 1].blank) start--; // last block: no blank line left dangling
+    ranges.push({ start, end, key: o.key, kind: 'object' });
+  }
+  // perspectiveTable T › perspectiveMeasure/perspectiveColumn N  ·  translations › … › table T › measure/column N
+  const stack = [];
+  for (let i = 0; i < lines.length; i++) {
+    const o = ol[i];
+    if (o.blank || o.fence || !o.kw) continue;
+    while (stack.length && stack[stack.length - 1].depth >= o.depth) stack.pop();
+    const parent = stack[stack.length - 1];
+    let hit = null;
+    if (/^perspective(Measure|Column)$/.test(o.kw) && parent && parent.kw === 'perspectiveTable') {
+      hit = { key: targets.get(lc(parent.name) + '|' + lc(o.name)), kind: 'perspective' };
+    } else if ((o.kw === 'measure' || o.kw === 'column') && parent && parent.kw === 'table' && stack.some((s) => s.kw === 'translations')) {
+      hit = { key: targets.get(lc(parent.name) + '|' + lc(o.name)), kind: 'translation' };
+    }
+    if (hit && hit.key) {
+      const end = blockEnd(ol, i);
+      ranges.push({ start: i, end, key: hit.key, kind: hit.kind });
+      i = end;
+      continue;
+    }
+    stack.push({ depth: o.depth, kw: o.kw, name: o.name });
+  }
+  ranges.sort((a, b) => a.start - b.start);
+  return { ranges, found };
+}
+
+/**
+ * Remove the objects (and their perspective / translation lines). Description edits are applied separately.
+ * @param {string} text
+ * @param {Set<string>} keys
+ * @returns {{text:string, removed:{key:string, kind:string, lines:string[], start:number}[], missing:string[]}}
+ */
+function removeObjects(text, keys) {
+  const meta = splitText(text);
+  const parsed = parseTmdl(text);
+  const { ranges, found } = removalRanges(meta.lines, parsed, keys);
+  const drop = new Uint8Array(meta.lines.length);
+  const removed = [];
+  for (const r of ranges) {
+    removed.push({ key: r.key, kind: r.kind, start: r.start, lines: meta.lines.slice(r.start, r.end + 1) });
+    for (let i = r.start; i <= r.end; i++) drop[i] = 1;
+  }
+  const kept = meta.lines.filter((_, i) => !drop[i]);
+  return { text: joinText(kept, meta), removed, missing: [...keys].filter((k) => !found.has(k)) };
+}
+
+/**
+ * Independent check of a removal: `reduced` must be `original` with whole lines deleted (order kept), the removed
+ * objects gone, and every other object still there in the same order.
+ * @returns {{ok:boolean, errors:string[]}}
+ */
+function checkRemoval(original, reduced, keys) {
+  const errors = [];
+  const a = splitText(original);
+  const b = splitText(reduced);
+  if (a.eol !== b.eol || a.hasBom !== b.hasBom || a.trailingNewline !== b.trailingNewline) errors.push('Line ending, BOM, atau newline akhir berubah.');
+  let j = 0;
+  for (let i = 0; i < a.lines.length && j < b.lines.length; i++) if (a.lines[i] === b.lines[j]) j++;
+  if (j !== b.lines.length) errors.push('Ada baris yang berubah atau berpindah (bukan hanya dihapus).');
+  const pa = parseTmdl(original).objects.map((o) => o.key);
+  const pb = parseTmdl(reduced).objects.map((o) => o.key);
+  const expected = pa.filter((k) => !keys.has(k));
+  if (expected.join('\n') !== pb.join('\n')) errors.push('Daftar objek setelah penghapusan tidak sesuai (objek lain ikut hilang atau berubah).');
+  for (const k of keys) if (pb.includes(k)) errors.push(`Objek ${k} masih ada.`);
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * TMDL view script that puts the removed measures / columns back (`createOrReplace` › `ref table` › blocks).
+ * Perspective and translation lines are not restored (listed in the result's `skipped`).
+ * @param {{key:string, kind:string, lines:string[]}[]} removed
+ * @param {import('./parser.js').ParseResult} parsedOriginal
+ */
+function restoreScript(removed, parsedOriginal) {
+  const byKey = new Map(parsedOriginal.objects.map((o) => [o.key, o]));
+  const tables = new Map(); // table name → blocks
+  let skipped = 0;
+  for (const r of removed) {
+    if (r.kind !== 'object') { skipped++; continue; }
+    const o = byKey.get(r.key);
+    if (!o) continue;
+    const lines = r.lines.slice();
+    while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+    while (lines.length && lines[0].trim() === '') lines.shift();
+    const block = lines.map((l) => (l.trim() === '' ? '' : '\t\t' + (l.startsWith(o.indent) ? l.slice(o.indent.length) : l.trimStart())));
+    if (!tables.has(o.table)) tables.set(o.table, []);
+    tables.get(o.table).push(block.join('\n'));
+  }
+  const parts = [...tables].map(([t, blocks]) => `\tref table ${quoteName(t)}\n\n` + blocks.join('\n\n'));
+  return { text: parts.length ? 'createOrReplace\n\n' + parts.join('\n\n') + '\n' : '', skipped };
+}
+
+exports.outline = outline; exports.removalRanges = removalRanges; exports.removeObjects = removeObjects; exports.checkRemoval = checkRemoval; exports.restoreScript = restoreScript;
+});
+
+__def("core/apply.js", function (exports) {
+// Output of a document: removals (whole measure / calculated column blocks) first, then description edits.
+// Validation is split the same way: the removal is checked against the input (only whole lines deleted, the right
+// objects gone), the descriptions against the reduced text (only description lines differ).
+
+const { parseTmdl } = __req("core/parser.js");
+const { applyDescriptions } = __req("core/writer.js");
+const { validateRoundTrip } = __req("core/validator.js");
+const { removeObjects, checkRemoval, restoreScript } = __req("core/remover.js");
+
+/**
+ * @param {string} text
+ * @param {Map<string,string>} edits
+ * @param {Set<string>} [removals]  measure|table|name / column|table|name keys
+ * @param {{parsed?:any, parseOpt?:any}} [opt]  parsed: parse of `text` (reused when nothing is removed)
+ * @returns {{output:string, validation:{ok:boolean, errors:any[]}, unchanged:boolean, removal:null|{removed:any[], missing:string[], restore:{text:string, skipped:number}, count:number}}}
+ */
+function buildOutput(text, edits, removals = new Set(), opt = {}) {
+  if (!removals.size) {
+    const parsed = opt.parsed || parseTmdl(text, opt.parseOpt);
+    const output = applyDescriptions(parsed, edits);
+    return { output, validation: validateRoundTrip(text, output), unchanged: output === text, removal: null };
+  }
+  const r = removeObjects(text, removals);
+  const output = applyDescriptions(parseTmdl(r.text, opt.parseOpt), edits);
+  const vd = validateRoundTrip(r.text, output);
+  const found = new Set([...removals].filter((k) => !r.missing.includes(k)));
+  const vr = checkRemoval(text, r.text, found);
+  const errors = [
+    ...vr.errors.map((message) => ({ line: 0, message })),
+    ...r.missing.map((k) => ({ line: 0, message: `Objek yang akan dihapus tidak ditemukan: ${k}` })),
+    ...vd.errors,
+  ];
+  return {
+    output,
+    validation: { ok: errors.length === 0, errors },
+    unchanged: output === text,
+    removal: { removed: r.removed, missing: r.missing, restore: restoreScript(r.removed, parseTmdl(text)), count: found.size },
+  };
+}
+
+exports.buildOutput = buildOutput;
+});
+
+__def("ui/remove-panel.js", function (exports) {
+// Edit mode "Hapus tidak dipakai" (hosted in SIDIK only): measures and calculated columns that SIDIK's report usage
+// marks "Safe to delete". The editor deletes whole blocks (plus their perspective / translation lines) in the output;
+// nothing is removed until the user picks objects here. Data columns are listed but cannot be removed (Power Query).
+
+const { makeKey } = __req("core/parser.js");
+const { truncate } = __req("core/text.js");
+const { h, clear, fmt } = __req("ui/dom.js");
+
+/**
+ * @typedef {{type:string, table:string, name:string}} Ref
+ * @typedef {{type:'measure'|'column', table:string, name:string, calculated?:boolean, status:string, by?:Ref[], why?:string[]}} UsageObject
+ * @typedef {{reports?:{name:string, format?:string}[], otherReports?:number|null, savedAt?:string, objects:UsageObject[]}} HostUsage
+ */
+
+const keyOf = (r) => makeKey(r.type, r.table, r.name);
+
+/**
+ * Candidates and their users (closure) from the host's usage, checked against the document.
+ * @param {HostUsage} usage
+ * @param {any} doc
+ */
+function removalCandidates(usage, doc) {
+  const unused = new Map();
+  for (const o of usage.objects || []) if (o.status === 'unused') unused.set(keyOf(o), o);
+  const rows = [];
+  let dataColumns = 0;
+  for (const [key, o] of unused) {
+    if (o.type === 'column' && !o.calculated) { dataColumns++; continue; }
+    if (o.type !== 'measure' && o.type !== 'column') continue;
+    const item = doc.byKey.get(key);
+    const users = (o.by || []).map((r) => ({ ...r, key: keyOf(r) }));
+    // a user that cannot be removed here (calculation item, data column, not in the editor) blocks the removal
+    const blocker = users.find((u) => !(u.type === 'measure' || u.type === 'column') || !unused.has(u.key)
+      || (u.type === 'column' && !unused.get(u.key).calculated) || !doc.byKey.get(u.key)?.editable);
+    rows.push({
+      key, type: o.type, table: o.table, name: o.name, item, users,
+      reason: !item ? 'tidak ada di dokumen editor' : !item.editable ? 'objek read-only (ref table)'
+        : blocker ? `dipakai ${blocker.type === 'calcItem' ? 'calculation item' : blocker.type} ${blocker.table ? blocker.table + ' › ' : ''}${blocker.name} yang tidak bisa dihapus di sini` : '',
+    });
+  }
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  // users of users: removing X removes everything that (directly or not) uses it
+  const closure = (key, seen = new Set()) => {
+    for (const u of byKey.get(key)?.users || []) if (!seen.has(u.key)) { seen.add(u.key); closure(u.key, seen); }
+    return seen;
+  };
+  for (const r of rows) {
+    r.closure = closure(r.key);
+    if (!r.reason) for (const k of r.closure) if (byKey.get(k)?.reason) { r.reason = 'dipakai objek lain yang tidak bisa dihapus'; break; }
+  }
+  rows.sort((a, b) => a.table.localeCompare(b.table) || (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'measure' ? -1 : 1));
+  return { rows, byKey, dataColumns };
+}
+
+/** Usage from the host (SIDIK), or null (no report loaded, older host, standalone page). */
+function hostUsage(host) {
+  try {
+    return host && typeof host.getUsage === 'function' ? host.getUsage() : null;
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+
+/**
+ * Drop picks that are no longer safe (the host's report or usage changed since they were made).
+ * @returns {{rows:any[], byKey:Map<string,any>, dataColumns:number, usage:HostUsage|null, blocked:boolean}}
+ */
+function pruneRemovals(host, doc) {
+  const usage = hostUsage(host);
+  const blocked = !!usage && (usage.otherReports || 0) > 0;
+  const c = usage ? removalCandidates(usage, doc) : { rows: [], byKey: new Map(), dataColumns: 0 };
+  for (const k of [...doc.removals]) if (!c.byKey.has(k) || c.byKey.get(k).reason || blocked) doc.removals.delete(k);
+  return { ...c, usage, blocked };
+}
+
+/**
+ * @param {any} app
+ * @param {HTMLElement} root
+ */
+function initRemovePanel(app, root) {
+  const host = app.host;
+  const visible = () => app.step === 'edit' && app.editMode === 'remove';
+
+  function render() {
+    clear(root);
+    const doc = app.doc();
+    if (!doc) return;
+    const { rows, byKey, dataColumns, usage, blocked } = pruneRemovals(host, doc);
+    if (!usage) {
+      root.append(h('div', { class: 'card empty-state', id: 'rm-no-usage' },
+        h('p', null, h('strong', { text: 'Belum ada data pemakaian report.' })),
+        h('p', { class: 'muted', text: `Muat model bersama report-nya di ${host ? host.name : 'host'} (PBIP, pbi-tools, Fabric, Report Server, From Power BI Desktop), atau tambahkan report dari PBIX di tab Usage, lalu buka tab ini lagi.` })));
+      return;
+    }
+    const sel = doc.removals;
+
+    const set = (next) => app.setRemovals(next);
+    const toggle = (r, on) => {
+      const next = new Set(sel);
+      if (on) { next.add(r.key); for (const k of r.closure) next.add(k); } // its users go too
+      else {
+        next.delete(r.key);
+        for (const x of rows) if (next.has(x.key) && x.closure.has(r.key)) next.delete(x.key); // what this one needs stays
+      }
+      set(next);
+    };
+    const removable = rows.filter((r) => !r.reason);
+    const reports = (usage.reports || []).map((r) => r.name + (r.format ? ` (${r.format})` : '')).join(', ');
+    const nMeasure = [...sel].filter((k) => k.startsWith('measure|')).length;
+
+    root.append(h('div', { class: 'card rm-head' },
+      h('div', { class: 'card-head' }, h('h2', { text: 'Hapus measure dan kolom kalkulasi yang tidak dipakai' })),
+      h('p', null, 'Daftar dari ', h('strong', { text: 'Safe to delete' }), ` ${host.name}: tidak dipakai di visual, filter, bookmark, DAX lain, maupun struktur model, untuk report `, h('strong', { text: reports || '(tanpa nama)' }), '.'),
+      h('div', { class: 'banner warn', id: 'rm-scope' },
+        h('strong', { text: 'Hanya report ini yang dicek. ' }),
+        'Report lain, Analyze in Excel, paginated report, dan model lain yang memakai model ini tidak ikut diperiksa.'
+        + (usage.savedAt ? ` Report dibaca dari file yang disimpan ${new Date(usage.savedAt).toLocaleString('id-ID')}.` : '')),
+      blocked ? h('div', { class: 'banner error', id: 'rm-blocked' },
+        h('strong', { text: 'Penghapusan diblokir. ' }),
+        `${fmt(usage.otherReports)} report lain di workspace ini memakai model yang sama dan tidak dicek. Pastikan objeknya tidak dipakai di sana, lalu hapus langsung di Power BI Desktop.`) : null,
+      h('div', { class: 'toolbar' },
+        h('button', { type: 'button', class: 'btn small', id: 'rm-all', disabled: blocked || !removable.length, text: `Pilih semua yang aman (${fmt(removable.length)})`,
+          onclick: () => set(new Set(removable.map((r) => r.key))) }),
+        h('button', { type: 'button', class: 'btn small ghost', id: 'rm-none', disabled: !sel.size, text: 'Kosongkan', onclick: () => set(new Set()) }),
+        h('span', { class: 'muted', id: 'rm-count', text: sel.size ? `${fmt(sel.size)} dipilih: ${fmt(nMeasure)} measure, ${fmt(sel.size - nMeasure)} kolom kalkulasi. Penghapusan terjadi di langkah Output.` : 'Belum ada yang dipilih.' })),
+      dataColumns ? h('p', { class: 'muted small', id: 'rm-data-cols' }, `${fmt(dataColumns)} kolom data juga tidak dipakai, tetapi tidak bisa dihapus di sini: kolom data berasal dari Power Query (hapus kolomnya di Power Query).`) : null));
+
+    if (!rows.length) {
+      root.append(h('div', { class: 'card empty-state', id: 'rm-empty' }, h('p', { text: 'Tidak ada measure atau kolom kalkulasi yang tidak dipakai di report ini.' })));
+      return;
+    }
+    const tables = new Map();
+    for (const r of rows) (tables.get(r.table) ?? tables.set(r.table, []).get(r.table)).push(r);
+    const wrap = h('div', { class: 'grid-wrap' });
+    const table = h('table', { class: 'grid rm-grid' },
+      h('thead', null, h('tr', null,
+        h('th', { class: 'c-sel' }), h('th', { class: 'c-type', text: 'Tipe' }), h('th', { class: 'c-name', text: 'Nama' }),
+        h('th', { class: 'c-expr', text: 'Ekspresi' }), h('th', { text: 'Catatan' }))));
+    const tbody = h('tbody');
+    for (const [t, list] of tables) {
+      tbody.append(h('tr', { class: 'rm-table-row' }, h('td', { colspan: '5' }, h('strong', { text: t }), h('span', { class: 'muted', text: ` · ${fmt(list.length)}` }))));
+      for (const r of list) {
+        const cb = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', 'aria-label': `Hapus ${r.table} › ${r.name}`, disabled: blocked || !!r.reason }));
+        cb.checked = sel.has(r.key);
+        cb.addEventListener('change', () => toggle(r, cb.checked));
+        const users = r.users.filter((u) => byKey.has(u.key));
+        tbody.append(h('tr', { class: 'row' + (sel.has(r.key) ? ' rm-selected' : '') + (r.reason ? ' is-readonly' : ''), dataset: { key: r.key } },
+          h('td', { class: 'c-sel' }, cb),
+          h('td', { class: 'c-type' }, h('span', { class: 'type-badge ' + r.type, text: r.type === 'measure' ? 'Measure' : 'Kolom' })),
+          h('td', { class: 'c-name' }, h('span', { class: 'obj-name', text: r.name })),
+          h('td', { class: 'c-expr' }, h('pre', { class: 'expr', text: truncate(r.item?.expression || '', 300) })),
+          h('td', { class: 'small' },
+            r.reason ? h('span', { class: 'warn-text', text: 'Tidak bisa dihapus: ' + r.reason })
+              : users.length ? h('span', { class: 'muted', text: `Dipakai ${users.map((u) => u.name).join(', ')} (juga tidak dipakai; ikut dihapus)` }) : null)));
+      }
+    }
+    table.append(tbody);
+    wrap.append(table);
+    root.append(wrap);
+  }
+
+  app.on('editmode', (mode) => { if (mode === 'remove') render(); });
+  app.on('step', () => { if (visible()) render(); });
+  app.on('docs', () => { if (visible()) render(); });
+  app.on('active', () => { if (visible()) render(); });
+  app.on('removals', () => { if (visible()) render(); });
+  return { render };
+}
+
+exports.removalCandidates = removalCandidates; exports.hostUsage = hostUsage; exports.pruneRemovals = pruneRemovals; exports.initRemovePanel = initRemovePanel;
+});
+
 __def("core/diff.js", function (exports) {
 // Line diff for the output preview. Myers O(ND) after trimming the common
 // prefix/suffix, so a 100k-line model with a few description edits is cheap.
@@ -6267,25 +6682,42 @@ const { parseTmdl } = __req("core/parser.js");
 const { collectQueries } = __req("core/mquery.js");
 const { applyDescriptions } = __req("core/writer.js");
 const { validateRoundTrip } = __req("core/validator.js");
+const { removeObjects, checkRemoval, restoreScript } = __req("core/remover.js");
 
 /**
  * @param {string} scriptText  script pasted from TMDL view (one table, several, or the whole model)
  * @param {Map<string,string>} edits  key → new description (the editor's changed entries)
- * @returns {{output:string, applied:string[], missing:string[], validation:any, parsed:any}}
+ * @param {Set<string>} [removals]  measures / calculated columns to delete (needs the whole Semantic model script)
+ * @returns {{output:string, applied:string[], missing:string[], validation:any, parsed:any, removal:any, needsWholeModel:boolean}}
  */
-function mergeIntoScript(scriptText, edits) {
+function mergeIntoScript(scriptText, edits, removals = new Set()) {
   const parsed = parseTmdl(scriptText);
+  // Removing objects changes perspectives and translations too: only a whole-model script carries them.
+  const needsWholeModel = removals.size > 0 && !parsed.hasModel;
+  const base = removals.size && !needsWholeModel ? removeObjects(scriptText, removals) : null;
+  const baseText = base ? base.text : scriptText;
+  const p2 = base ? parseTmdl(baseText) : parsed;
   const available = new Set();
-  for (const o of parsed.objects) if (o.editable) available.add(o.key);
-  for (const q of collectQueries(parsed)) if (q.editable) for (const st of q.steps) if (st.commentable) available.add(st.key);
+  for (const o of p2.objects) if (o.editable) available.add(o.key);
+  for (const q of collectQueries(p2)) if (q.editable) for (const st of q.steps) if (st.commentable) available.add(st.key);
   const use = new Map();
   const missing = [];
   for (const [k, v] of edits) {
+    if (removals.has(k)) continue; // removed anyway
     if (available.has(k)) use.set(k, v);
     else missing.push(k);
   }
-  const output = applyDescriptions(parsed, use);
-  return { output, applied: [...use.keys()], missing, validation: validateRoundTrip(scriptText, output), parsed };
+  const output = applyDescriptions(p2, use);
+  const vd = validateRoundTrip(baseText, output);
+  let validation = vd;
+  let removal = null;
+  if (base) {
+    const found = new Set([...removals].filter((k) => !base.missing.includes(k)));
+    const vr = checkRemoval(scriptText, baseText, found);
+    validation = { ok: vd.ok && vr.ok, errors: [...vr.errors.map((message) => ({ line: 0, message })), ...vd.errors] };
+    removal = { removed: base.removed, missing: base.missing, count: found.size, restore: restoreScript(base.removed, parsed) };
+  }
+  return { output, applied: [...use.keys()], missing, validation, parsed, removal, needsWholeModel };
 }
 
 /**
@@ -6325,8 +6757,8 @@ exports.mergeIntoScript = mergeIntoScript; exports.keyLabel = keyLabel; exports.
 __def("ui/output-panel.js", function (exports) {
 // Step 3: output. Writer + validator from core; diff preview; Copy / Download.
 
-const { applyDescriptions } = __req("core/writer.js");
-const { validateRoundTrip } = __req("core/validator.js");
+const { buildOutput } = __req("core/apply.js");
+const { pruneRemovals } = __req("ui/remove-panel.js");
 const { lineDiff, toHunks, diffStats } = __req("core/diff.js");
 const { splitText, truncate, BOM } = __req("core/text.js");
 const { progress } = __req("core/items.js");
@@ -6347,9 +6779,7 @@ const MAX_HUNKS = 300;
  * @param {any} doc
  */
 function computeOutput(doc) {
-  const output = applyDescriptions(doc.parsed, doc.edits);
-  const validation = validateRoundTrip(doc.text, output);
-  return { output, validation, unchanged: output === doc.text };
+  return buildOutput(doc.text, doc.edits, doc.removals || new Set(), { parsed: doc.parsed, parseOpt: { refTablesOk: !!doc.multi } });
 }
 
 /**
@@ -6364,7 +6794,8 @@ function initOutput(app, root) {
     clear(body);
     const doc = app.doc();
     if (!doc) return;
-    const { output, validation, unchanged } = computeOutput(doc);
+    if (app.host && doc.removals.size) pruneRemovals(app.host, doc); // the host's report may have changed
+    const { output, validation, unchanged, removal } = computeOutput(doc);
     const p = progress(doc.items, doc.edits);
     const isFullModel = doc.parsed.hasModel && doc.parsed.hasCreateOrReplace;
     const outName = doc.fromFile ? doc.name : baseName(doc.name) + '.tmdl';
@@ -6373,7 +6804,8 @@ function initOutput(app, root) {
     const status = validation.ok
       ? h('div', { class: 'banner ok', id: 'validation-status' },
         h('strong', { text: '✓ Validasi lolos.' }),
-        ' Hanya baris deskripsi yang berbeda dari input. ',
+        removal ? ' Selain baris deskripsi, hanya blok objek yang dihapus (dan barisnya di perspective/terjemahan) yang berbeda dari input. '
+          : ' Hanya baris deskripsi yang berbeda dari input. ',
         unchanged ? 'Belum ada perubahan deskripsi.' : `${fmt(p.changed)} deskripsi diubah.`)
       : h('div', { class: 'banner error', id: 'validation-status' },
         h('strong', { text: '✕ Validasi gagal. Copy dan Download diblokir.' }),
@@ -6385,9 +6817,13 @@ function initOutput(app, root) {
 
     if (doc.multi) {
       // pbi-tools leaves out lineageTag: files from it must not be applied; the edits go onto Desktop's own script
-      if (doc.extractedBy === 'pbi-tools') body.append(mergeCard(doc, validation, status, true));
+      if (doc.extractedBy === 'pbi-tools') {
+        body.append(mergeCard(doc, validation, status, true));
+        if (removal) body.append(removalCard(doc, removal, false));
+      }
       else {
         body.append(multiCard(doc, output, validation, status));
+        if (removal) body.append(removalCard(doc, removal, true));
         body.append(mergeCard(doc, validation, null, false));
       }
       if (doc.extractedBy !== 'pbi-tools' || !doc.merge) body.append(diffView(doc.text, output, doc.multi));
@@ -6422,6 +6858,7 @@ function initOutput(app, root) {
         h('div', { class: 'actions' }, copyBtn, dlBtn, dlOrig),
         guide()),
     );
+    if (removal) body.append(removalCard(doc, removal, true));
     body.append(diffView(doc.text, output));
     if (app.docs.length > 1) body.append(allDocs());
   }
@@ -6474,6 +6911,27 @@ function initOutput(app, root) {
           h('li', { text: 'Script dan file ditulis dengan line ending LF; Power BI Desktop menerima LF maupun CRLF.' }))));
   }
 
+  /** Objects deleted by the output, with the restore script (unless it comes from the merge step instead). */
+  function removalCard(doc, removal, withRestore) {
+    const objs = removal.removed.filter((r) => r.kind === 'object');
+    const refs = removal.removed.length - objs.length;
+    const base = baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, ''));
+    const restore = removal.restore;
+    return h('div', { class: 'card', id: 'removal-card' },
+      h('div', { class: 'card-head' }, h('h2', { text: `Objek yang dihapus (${fmt(objs.length || removal.count)})` })),
+      h('div', { class: 'banner warn', id: 'removal-warn' },
+        h('strong', { text: 'Apply langsung menghapus objek ini dari model. ' }),
+        'Simpan dulu file-nya (Save, atau commit git untuk PBIP) dan simpan script pemulihan. Report lain yang memakai model ini tidak ikut dicek.'),
+      h('ul', { class: 'doc-list', id: 'removal-list' }, (objs.length ? objs.map((r) => r.key) : [...doc.removals]).map((k) => h('li', null,
+        h('span', { class: 'dot error' }), h('span', { text: entryLabel(doc, k) })))),
+      refs ? h('p', { class: 'muted small', text: `${fmt(refs)} baris perspective/terjemahan yang menyebut objek ini ikut dihapus.` }) : null,
+      withRestore && restore.text ? h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn', id: 'restore-download', text: 'Download script pemulihan',
+          onclick: () => downloadText(base + '.restore.tmdl', restore.text) }),
+        h('span', { class: 'muted small', text: 'Untuk mengembalikan: TMDL view → tab baru → Paste → Apply.' + (restore.skipped ? ' Keanggotaan perspective dan terjemahan tidak ikut dikembalikan.' : '') })) : null,
+      !withRestore ? h('p', { class: 'muted small', text: 'Script pemulihan tersedia setelah script dari TMDL view ditempel di atas (diambil dari script asli Power BI Desktop, lengkap dengan lineageTag).' }) : null);
+  }
+
   /** Readable name for an entry key, using the doc's own names (proper case). */
   function entryLabel(doc, key) {
     const it = doc.byKey.get(key);
@@ -6488,6 +6946,8 @@ function initOutput(app, root) {
    */
   function mergeCard(doc, validation, status, primary) {
     const edits = doc.edits;
+    const removals = doc.removals || new Set();
+    const wholeModel = removals.size > 0; // perspectives and translations live outside the tables
     const need = tablesNeeded(edits);
     const tableNames = need.tables.map((lc) => (doc.tables.find((t) => t.key === lc) || { name: lc }).name);
     const input = /** @type {HTMLTextAreaElement} */ (h('textarea', {
@@ -6500,11 +6960,22 @@ function initOutput(app, root) {
       clear(result);
       const text = input.value;
       if (!text.trim()) { doc.merge = null; return; }
-      const r = mergeIntoScript(text, edits);
+      const r = mergeIntoScript(text, edits, removals);
       doc.merge = { text };
-      const ok = r.validation.ok && r.applied.length > 0;
+      const nRemoved = r.removal ? r.removal.count : 0;
+      const ok = r.validation.ok && !r.needsWholeModel && (r.applied.length > 0 || nRemoved > 0) && !(r.removal && r.removal.missing.length);
+      const restore = r.removal && r.removal.restore;
       appendAll(result,
-        r.validation.ok
+        r.needsWholeModel ? h('div', { class: 'banner error', id: 'merge-whole' },
+          h('strong', { text: 'Penghapusan butuh script seluruh model. ' }),
+          'Di TMDL view seret ', h('strong', { text: 'Semantic model' }), ' (paling atas di Data pane) ke editor, salin semuanya, lalu tempel di sini. Perspective dan terjemahan yang menyebut objek yang dihapus hanya ada di script seluruh model.') : null,
+        r.removal && r.removal.missing.length ? h('div', { class: 'banner error', id: 'merge-rm-missing' },
+          h('strong', { text: `${fmt(r.removal.missing.length)} objek yang akan dihapus tidak ada di script ini: ` }),
+          r.removal.missing.slice(0, 12).map((k) => entryLabel(doc, k)).join(', ') + '. Muat ulang model di SIDIK atau tempel script yang terbaru.') : null,
+        r.validation.ok && nRemoved ? h('div', { class: 'banner ok', id: 'merge-removed' },
+          h('strong', { text: `✓ ${fmt(nRemoved)} objek dihapus dari script.` }), ' Hanya blok objek itu (dan barisnya di perspective/terjemahan) yang hilang.') : null,
+        r.validation.ok && !edits.size ? null
+        : r.validation.ok
           ? h('div', { class: r.applied.length ? 'banner ok' : 'banner warn', id: 'merge-status' },
             h('strong', { text: r.applied.length ? `✓ ${fmt(r.applied.length)} deskripsi dipasang.` : 'Tidak ada perubahan yang cocok dengan script ini.' }),
             r.applied.length ? ' Selain baris deskripsi, script identik dengan yang ditempel (lineageTag dan properti lain tetap).' : ' Pastikan tabel yang diubah ikut di-script.')
@@ -6524,8 +6995,10 @@ function initOutput(app, root) {
             },
           }),
           h('button', { type: 'button', class: 'btn', id: 'merge-download', disabled: !ok, text: 'Download .tmdl',
-            onclick: () => downloadText(baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.descriptions.tmdl', r.output) })),
-        r.applied.length && r.validation.ok ? diffView(text, r.output) : null);
+            onclick: () => downloadText(baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.descriptions.tmdl', r.output) }),
+          restore && restore.text ? h('button', { type: 'button', class: 'btn', id: 'merge-restore', text: 'Download script pemulihan',
+            onclick: () => downloadText(baseName(doc.name.replace(/\s*\(\d[\d.]* file\)$/, '')) + '.restore.tmdl', restore.text) }) : null),
+        ok ? diffView(text, r.output) : null);
     };
     input.addEventListener('input', () => { if (!input.value.trim()) { clear(result); doc.merge = null; } });
     const card = h(primary ? 'div' : 'details', { class: primary ? 'card' : 'card merge-alt', id: 'merge-card' },
@@ -6536,17 +7009,19 @@ function initOutput(app, root) {
       primary ? h('div', { class: 'banner info', id: 'merge-why' },
         h('strong', { text: 'Model ini dibaca lewat pbi-tools, ' }),
         'yang tidak menyertakan lineageTag (dan mungkin properti baru lain). Script dari file itu akan mengubah identitas objek di model, jadi deskripsi dipasang ke script asli dari Power BI Desktop.') : null,
-      edits.size ? h('ol', { class: 'merge-steps' },
-        h('li', null, 'Di Power BI Desktop buka ', h('strong', { text: 'TMDL view' }), ', lalu seret ke editor: ',
-          tableNames.length ? h('strong', { text: tableNames.join(', ') }) : null,
-          need.expressions ? (tableNames.length ? ' dan ' : '') : null,
-          need.expressions ? h('strong', { text: 'seluruh Semantic model' }) : null,
-          need.expressions ? ' (expression/parameter hanya ikut bila seluruh model di-script).' : ' (atau seluruh Semantic model).'),
-        h('li', { text: 'Klik di editor TMDL view, Ctrl+A, Ctrl+C, lalu tempel di kotak di bawah dan klik "Pasang deskripsi".' }),
+      edits.size || wholeModel ? h('ol', { class: 'merge-steps' },
+        wholeModel
+          ? h('li', null, 'Di Power BI Desktop buka ', h('strong', { text: 'TMDL view' }), ', lalu seret ', h('strong', { text: 'Semantic model' }), ' (seluruh model) ke editor: penghapusan juga mengubah perspective dan terjemahan.')
+          : h('li', null, 'Di Power BI Desktop buka ', h('strong', { text: 'TMDL view' }), ', lalu seret ke editor: ',
+            tableNames.length ? h('strong', { text: tableNames.join(', ') }) : null,
+            need.expressions ? (tableNames.length ? ' dan ' : '') : null,
+            need.expressions ? h('strong', { text: 'seluruh Semantic model' }) : null,
+            need.expressions ? ' (expression/parameter hanya ikut bila seluruh model di-script).' : ' (atau seluruh Semantic model).'),
+        h('li', { text: 'Klik di editor TMDL view, Ctrl+A, Ctrl+C, lalu tempel di kotak di bawah dan klik tombol di bawahnya.' }),
         h('li', { text: 'Copy script hasil → buat tab baru di TMDL view → Paste → Apply. Tidak ada refresh data. Lalu Save.' }))
         : h('p', { class: 'muted', text: 'Belum ada deskripsi yang diubah.' }),
       input,
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: primary ? 'btn primary' : 'btn', id: 'merge-btn', disabled: !edits.size, text: 'Pasang deskripsi', onclick: run })),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: primary ? 'btn primary' : 'btn', id: 'merge-btn', disabled: !edits.size && !wholeModel, text: wholeModel ? 'Pasang deskripsi dan hapus objek' : 'Pasang deskripsi', onclick: run })),
       result);
     if (doc.merge) run();
     return card;
@@ -7247,6 +7722,7 @@ const { initInput } = __req("ui/input-panel.js");
 const { initGrid } = __req("ui/grid.js");
 const { initOutput } = __req("ui/output-panel.js");
 const { initMPanel } = __req("ui/mquery-panel.js");
+const { initRemovePanel } = __req("ui/remove-panel.js");
 const { h } = __req("ui/dom.js");
 
 /**
@@ -7270,6 +7746,7 @@ const { h } = __req("ui/dom.js");
  * @property {import('../core/multifile.js').MultiFile|null} multi  set when the text joins many .tmdl files (hosted folder models)
  * @property {string} note        warning from the host about the input (shown in the summary)
  * @property {string} extractedBy  'pbi-tools' when the host's model files came from a pbi-tools extract (PBIX)
+ * @property {Set<string>} removals  measures / calculated columns to delete in the output (hosted: tab "Hapus tidak dipakai")
  */
 
 /** Editable entries of the Power Query view: expression descriptions and step descriptions. */
@@ -7295,7 +7772,7 @@ const app = {
   active: 0,
   /** @type {'input'|'edit'|'output'} */
   step: 'input',
-  /** @type {'objects'|'mquery'} */
+  /** @type {'objects'|'mquery'|'remove'} */
   editMode: 'objects',
   prefs: storage.loadPrefs(),
   /** shared AI helper (set by the grid) */
@@ -7349,6 +7826,7 @@ const app = {
         multi: s.multi || null,
         note: s.note || '',
         extractedBy: s.extractedBy || '',
+        removals: new Set(),
       };
     });
     this.active = 0;
@@ -7367,6 +7845,12 @@ const app = {
   /** Any editable entry (object item, expression or step) by key. */
   entry(key, doc = this.doc()) {
     return doc.byKey.get(key) || doc.mByKey.get(key) || null;
+  },
+
+  /** Replace the active doc's removal picks. */
+  setRemovals(next, doc = this.doc()) {
+    doc.removals = next;
+    this.emit('removals', doc);
   },
 
   setEditMode(mode) {
@@ -7588,9 +8072,13 @@ function boot() {
   const modeBar = h('div', { class: 'mode-bar', role: 'tablist', 'aria-label': 'Jenis deskripsi' },
     h('button', { type: 'button', class: 'mode-btn active', role: 'tab', id: 'mode-objects', dataset: { mode: 'objects' }, text: 'Tabel, kolom & measure' }),
     h('button', { type: 'button', class: 'mode-btn', role: 'tab', id: 'mode-mquery', dataset: { mode: 'mquery' } }, 'Power Query (M) ', h('span', { class: 'mode-count', id: 'mode-mquery-count' })));
+  // removal needs the host's report usage (SIDIK "Safe to delete"): hosted only
+  const canRemove = !!host && typeof host.getUsage === 'function';
+  if (canRemove) modeBar.append(h('button', { type: 'button', class: 'mode-btn', role: 'tab', id: 'mode-remove', dataset: { mode: 'remove' } }, 'Hapus tidak dipakai ', h('span', { class: 'mode-count', id: 'mode-remove-count' })));
   const gridRoot = h('div', { id: 'objects-root' });
   const mRoot = h('div', { id: 'mquery-root', hidden: true });
-  editPanel.append(modeBar, gridRoot, mRoot);
+  const rmRoot = h('div', { id: 'remove-root', hidden: true });
+  editPanel.append(modeBar, gridRoot, mRoot, rmRoot);
   modeBar.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest('.mode-btn');
     if (b) app.setEditMode(/** @type {any} */ (b.dataset.mode));
@@ -7603,6 +8091,7 @@ function boot() {
     }
     gridRoot.hidden = mode !== 'objects';
     mRoot.hidden = mode !== 'mquery';
+    rmRoot.hidden = mode !== 'remove';
   });
   const updateMCount = () => {
     const d = app.doc();
@@ -7611,6 +8100,14 @@ function boot() {
   };
   app.on('docs', updateMCount);
   app.on('active', updateMCount);
+  if (canRemove) {
+    const updateRmCount = () => {
+      const d = app.doc();
+      $('#mode-remove-count').textContent = d && d.removals.size ? `(${fmt(d.removals.size)} dipilih)` : '';
+    };
+    for (const e of ['docs', 'active', 'removals']) app.on(e, updateRmCount);
+    initRemovePanel(app, rmRoot);
+  }
   initGrid(app, gridRoot);
   initMPanel(app, mRoot);
   initOutput(app, $('#panel-output'));

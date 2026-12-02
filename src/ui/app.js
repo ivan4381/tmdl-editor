@@ -14,6 +14,7 @@ import { initInput } from './input-panel.js';
 import { initGrid } from './grid.js';
 import { initOutput } from './output-panel.js';
 import { initMPanel } from './mquery-panel.js';
+import { initRemovePanel } from './remove-panel.js';
 import { h } from './dom.js';
 
 /**
@@ -37,6 +38,7 @@ import { h } from './dom.js';
  * @property {import('../core/multifile.js').MultiFile|null} multi  set when the text joins many .tmdl files (hosted folder models)
  * @property {string} note        warning from the host about the input (shown in the summary)
  * @property {string} extractedBy  'pbi-tools' when the host's model files came from a pbi-tools extract (PBIX)
+ * @property {Set<string>} removals  measures / calculated columns to delete in the output (hosted: tab "Hapus tidak dipakai")
  */
 
 /** Editable entries of the Power Query view: expression descriptions and step descriptions. */
@@ -62,7 +64,7 @@ const app = {
   active: 0,
   /** @type {'input'|'edit'|'output'} */
   step: 'input',
-  /** @type {'objects'|'mquery'} */
+  /** @type {'objects'|'mquery'|'remove'} */
   editMode: 'objects',
   prefs: storage.loadPrefs(),
   /** shared AI helper (set by the grid) */
@@ -116,6 +118,7 @@ const app = {
         multi: s.multi || null,
         note: s.note || '',
         extractedBy: s.extractedBy || '',
+        removals: new Set(),
       };
     });
     this.active = 0;
@@ -134,6 +137,12 @@ const app = {
   /** Any editable entry (object item, expression or step) by key. */
   entry(key, doc = this.doc()) {
     return doc.byKey.get(key) || doc.mByKey.get(key) || null;
+  },
+
+  /** Replace the active doc's removal picks. */
+  setRemovals(next, doc = this.doc()) {
+    doc.removals = next;
+    this.emit('removals', doc);
   },
 
   setEditMode(mode) {
@@ -355,9 +364,13 @@ function boot() {
   const modeBar = h('div', { class: 'mode-bar', role: 'tablist', 'aria-label': 'Jenis deskripsi' },
     h('button', { type: 'button', class: 'mode-btn active', role: 'tab', id: 'mode-objects', dataset: { mode: 'objects' }, text: 'Tabel, kolom & measure' }),
     h('button', { type: 'button', class: 'mode-btn', role: 'tab', id: 'mode-mquery', dataset: { mode: 'mquery' } }, 'Power Query (M) ', h('span', { class: 'mode-count', id: 'mode-mquery-count' })));
+  // removal needs the host's report usage (SIDIK "Safe to delete"): hosted only
+  const canRemove = !!host && typeof host.getUsage === 'function';
+  if (canRemove) modeBar.append(h('button', { type: 'button', class: 'mode-btn', role: 'tab', id: 'mode-remove', dataset: { mode: 'remove' } }, 'Hapus tidak dipakai ', h('span', { class: 'mode-count', id: 'mode-remove-count' })));
   const gridRoot = h('div', { id: 'objects-root' });
   const mRoot = h('div', { id: 'mquery-root', hidden: true });
-  editPanel.append(modeBar, gridRoot, mRoot);
+  const rmRoot = h('div', { id: 'remove-root', hidden: true });
+  editPanel.append(modeBar, gridRoot, mRoot, rmRoot);
   modeBar.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest('.mode-btn');
     if (b) app.setEditMode(/** @type {any} */ (b.dataset.mode));
@@ -370,6 +383,7 @@ function boot() {
     }
     gridRoot.hidden = mode !== 'objects';
     mRoot.hidden = mode !== 'mquery';
+    rmRoot.hidden = mode !== 'remove';
   });
   const updateMCount = () => {
     const d = app.doc();
@@ -378,6 +392,14 @@ function boot() {
   };
   app.on('docs', updateMCount);
   app.on('active', updateMCount);
+  if (canRemove) {
+    const updateRmCount = () => {
+      const d = app.doc();
+      $('#mode-remove-count').textContent = d && d.removals.size ? `(${fmt(d.removals.size)} dipilih)` : '';
+    };
+    for (const e of ['docs', 'active', 'removals']) app.on(e, updateRmCount);
+    initRemovePanel(app, rmRoot);
+  }
   initGrid(app, gridRoot);
   initMPanel(app, mRoot);
   initOutput(app, $('#panel-output'));

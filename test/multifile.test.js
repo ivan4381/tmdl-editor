@@ -92,7 +92,7 @@ test('TMDL view script: changed files nested under createOrReplace, fenced bodie
   assert.deepEqual(p.warnings, []);
   assert.equal(isScriptable('tables/Sales.tmdl'), true);
   assert.equal(isScriptable('Model/model.tmdl'), false);
-  assert.equal(isScriptable('M.SemanticModel/definition/cultures/id-ID.tmdl'), false);
+  assert.equal(isScriptable('M.SemanticModel/definition/cultures/id-ID.tmdl'), true); // changes only when objects are removed
 });
 
 test('TMDL view script from an edited folder model matches the edited files', () => {

@@ -10,25 +10,42 @@ import { parseTmdl } from './parser.js';
 import { collectQueries } from './mquery.js';
 import { applyDescriptions } from './writer.js';
 import { validateRoundTrip } from './validator.js';
+import { removeObjects, checkRemoval, restoreScript } from './remover.js';
 
 /**
  * @param {string} scriptText  script pasted from TMDL view (one table, several, or the whole model)
  * @param {Map<string,string>} edits  key → new description (the editor's changed entries)
- * @returns {{output:string, applied:string[], missing:string[], validation:any, parsed:any}}
+ * @param {Set<string>} [removals]  measures / calculated columns to delete (needs the whole Semantic model script)
+ * @returns {{output:string, applied:string[], missing:string[], validation:any, parsed:any, removal:any, needsWholeModel:boolean}}
  */
-export function mergeIntoScript(scriptText, edits) {
+export function mergeIntoScript(scriptText, edits, removals = new Set()) {
   const parsed = parseTmdl(scriptText);
+  // Removing objects changes perspectives and translations too: only a whole-model script carries them.
+  const needsWholeModel = removals.size > 0 && !parsed.hasModel;
+  const base = removals.size && !needsWholeModel ? removeObjects(scriptText, removals) : null;
+  const baseText = base ? base.text : scriptText;
+  const p2 = base ? parseTmdl(baseText) : parsed;
   const available = new Set();
-  for (const o of parsed.objects) if (o.editable) available.add(o.key);
-  for (const q of collectQueries(parsed)) if (q.editable) for (const st of q.steps) if (st.commentable) available.add(st.key);
+  for (const o of p2.objects) if (o.editable) available.add(o.key);
+  for (const q of collectQueries(p2)) if (q.editable) for (const st of q.steps) if (st.commentable) available.add(st.key);
   const use = new Map();
   const missing = [];
   for (const [k, v] of edits) {
+    if (removals.has(k)) continue; // removed anyway
     if (available.has(k)) use.set(k, v);
     else missing.push(k);
   }
-  const output = applyDescriptions(parsed, use);
-  return { output, applied: [...use.keys()], missing, validation: validateRoundTrip(scriptText, output), parsed };
+  const output = applyDescriptions(p2, use);
+  const vd = validateRoundTrip(baseText, output);
+  let validation = vd;
+  let removal = null;
+  if (base) {
+    const found = new Set([...removals].filter((k) => !base.missing.includes(k)));
+    const vr = checkRemoval(scriptText, baseText, found);
+    validation = { ok: vd.ok && vr.ok, errors: [...vr.errors.map((message) => ({ line: 0, message })), ...vd.errors] };
+    removal = { removed: base.removed, missing: base.missing, count: found.size, restore: restoreScript(base.removed, parsed) };
+  }
+  return { output, applied: [...use.keys()], missing, validation, parsed, removal, needsWholeModel };
 }
 
 /**

@@ -122,7 +122,7 @@ export function tmdlViewScript(changed) {
   return 'createOrReplace\n\n' + parts.join('\n\n') + '\n';
 }
 
-/** Files a TMDL view script can carry (model children), by path. */
+/** Files a TMDL view script can carry (model children), by path. Cultures only change when objects are removed. */
 export function isScriptable(path) {
-  return !/(^|\/)(database|model)\.tmdl$/i.test(path) && !/(^|\/)cultures\//i.test(path);
+  return !/(^|\/)(database|model)\.tmdl$/i.test(path);
 }
