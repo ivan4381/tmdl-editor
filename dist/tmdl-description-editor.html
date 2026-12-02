@@ -134,7 +134,7 @@ h3 { font-size: 13px; margin: 16px 0 6px; text-transform: uppercase; letter-spac
   border: 1px solid transparent; background: none; padding: 6px 12px; border-radius: 999px;
   cursor: pointer; color: var(--muted); font-weight: 500;
 }
-.step:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.step:not(.active):hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .step.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); }
 .step:disabled { opacity: 0.45; cursor: not-allowed; }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
@@ -566,7 +566,7 @@ pre.expr .m-comment { opacity: 1; }
 /* step tabs = SIDIK .tabs / .tab */
 :root[data-skin="sidik"] .steps { padding: 3px; border-radius: 12px; background: var(--s-glass-lo); border: 1px solid var(--s-line); gap: 0; }
 :root[data-skin="sidik"] .step { border: 0; border-radius: 9px; padding: 6px 14px; font-weight: 600; font-size: 13px; color: var(--s-muted); }
-:root[data-skin="sidik"] .step:hover:not(:disabled) { background: transparent; color: var(--s-fg); }
+:root[data-skin="sidik"] .step:not(.active):hover:not(:disabled) { background: transparent; color: var(--s-fg); }
 :root[data-skin="sidik"] .step.active { background: var(--s-glass-hi); color: var(--s-fg); box-shadow: var(--s-shadow-sm); border: 0; }
 :root[data-skin="sidik"] .progress-text { font-variant-numeric: tabular-nums; }
 /* Standard: the brand's solid header, deep Pertamina blue with white type, and the blue-green-red stripe below it */
@@ -579,7 +579,7 @@ pre.expr .m-comment { opacity: 1; }
 :root[data-skin="sidik"][data-theme="standard"] .topbar .brand-mark { color: #fff; }
 :root[data-skin="sidik"][data-theme="standard"] .topbar .steps { background: rgba(255, 255, 255, .10); border-color: rgba(255, 255, 255, .35); }
 :root[data-skin="sidik"][data-theme="standard"] .topbar .step { color: rgba(255, 255, 255, .85); }
-:root[data-skin="sidik"][data-theme="standard"] .topbar .step:hover:not(:disabled) { color: #fff; }
+:root[data-skin="sidik"][data-theme="standard"] .topbar .step:not(.active):hover:not(:disabled) { color: #fff; }
 :root[data-skin="sidik"][data-theme="standard"] .topbar .step.active { background: #fff; color: var(--hdr); }
 :root[data-skin="sidik"][data-theme="standard"] .topbar .step:disabled { color: rgba(255, 255, 255, .6); opacity: 1; }
 :root[data-skin="sidik"][data-theme="standard"] .topbar .progress-text { color: rgba(255, 255, 255, .85); }
