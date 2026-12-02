@@ -11,6 +11,9 @@ import { changedFiles, lineMap, markerIndex, tmdlViewScript, isScriptable } from
 import { buildZip } from '../core/zip.js';
 import { mergeIntoScript, keyLabel, tablesNeeded } from '../core/merge.js';
 
+// Element.append writes null / false as text ("null"): leave optional parts out instead.
+const appendAll = (el, ...kids) => el.append(...kids.filter((k) => k != null && k !== false));
+
 const DIFF_LINE_MAX = 2000;
 const MAX_HUNKS = 300;
 
@@ -175,7 +178,7 @@ export function initOutput(app, root) {
       const r = mergeIntoScript(text, edits);
       doc.merge = { text };
       const ok = r.validation.ok && r.applied.length > 0;
-      result.append(
+      appendAll(result,
         r.validation.ok
           ? h('div', { class: r.applied.length ? 'banner ok' : 'banner warn', id: 'merge-status' },
             h('strong', { text: r.applied.length ? `✓ ${fmt(r.applied.length)} deskripsi dipasang.` : 'Tidak ada perubahan yang cocok dengan script ini.' }),
