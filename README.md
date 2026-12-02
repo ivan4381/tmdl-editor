@@ -127,6 +127,16 @@ menjalankannya di `<iframe srcdoc>`. Editor mendeteksi host lewat `window.parent
   **⚙ AI** menjadi *Opsi AI editor*: model khusus editor (default Flash-Lite, lalu Haiku; Opus tidak pernah dipilih
   otomatis), bahasa, konteks bisnis, sensor M, dan persetujuan.
 - **Tema persis SIDIK** (skin `data-skin="sidik"`): ketiga tema SIDIK (**Dark**, **Standard** Pertamina, **Blueprint**) dengan nilai warna yang sama, font yang sama (Bricolage Grotesque, Manrope, JetBrains Mono, diberikan host), panel kaca, header biru Pertamina dengan garis brand (Standard), dan kotak bergaris tanpa sudut membulat (Blueprint). Ganti tema di SIDIK langsung berlaku di editor. Kontras WCAG AA diperiksa ulang dengan axe-core (0 pelanggaran di ketiga tema).
+- **Hapus tidak dipakai** (mode ketiga di langkah Edit, hanya bila host punya `getUsage()`): daftar measure dan kolom
+  kalkulasi berstatus *Safe to delete* di tab Usage SIDIK (tidak dipakai di visual, filter, DAX lain, maupun struktur
+  model) untuk report yang dimuat bersama model. Memilih satu objek ikut memilih objek tak terpakai yang memakainya
+  (rantai `by`); objek yang dipakai calculation item atau objek lain yang tidak bisa dihapus dinonaktifkan. Kolom data
+  hanya dihitung (dihapus lewat Power Query). Bila Fabric melaporkan report lain di workspace yang memakai model yang
+  sama, penghapusan **diblokir**. Output menghapus seluruh blok objek beserta barisnya di perspective dan terjemahan
+  (`src/core/remover.js`), divalidasi terpisah (hanya baris yang dihapus, objek lain utuh dan urutannya sama), dan
+  menyediakan **script pemulihan** (`createOrReplace` › `ref table` › blok yang dihapus). Untuk model folder, script
+  TMDL view berisi tabel dan culture yang berubah; untuk model lewat pbi-tools, penghapusan dipasang ke script
+  **seluruh Semantic model** dari TMDL view (perspective dan terjemahan hanya ada di sana).
 - **Jalan pintas** dari SIDIK: `✎ Edit` di panel Details membuka objek itu (tabel/kolom/measure di grid, query di mode
   Power Query); *Fill in Edit Descriptions* di Checks membuka "Semua yang kosong". Tombol **✕ Tutup** atau `Esc` kembali ke SIDIK.
 

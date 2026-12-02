@@ -380,6 +380,11 @@ Validator tidak sekadar menghapus semua baris `///`, karena komentar DAX `///` d
 - Host = halaman induk dengan `window.__sidikEditorHost` versi 1: `getInput()`, `getAi()`, `openAiSettings()`, `theme()`,
   `close()`. Editor memberi host `window.__tmdlEditorApi`: `reload(force)`, `focus(target)`, `setTheme()`, `flush()`.
   Rencana dan keputusan lengkap: `docs/RENCANA_INTEGRASI_TMDL_EDITOR.md` di repo SIDIK.
+- **Hapus tidak dipakai** (opsional di kontrak: `getUsage()` → `{ reports, otherReports, savedAt, objects:[{ type, table,
+  name, calculated, status, by:[{type, table, name}] }] }`): `src/ui/remove-panel.js` (kandidat + closure `by`),
+  `src/core/remover.js` (hapus blok utuh + baris perspective/terjemahan, `checkRemoval`, `restoreScript`),
+  `src/core/apply.js` (`buildOutput`: hapus dulu, lalu deskripsi; dua validasi), `mergeIntoScript(…, removals)` untuk
+  model lewat pbi-tools (wajib script seluruh model). `otherReports > 0` memblokir. Rencana: `docs/RENCANA_HAPUS_OBJEK_TIDAK_DIPAKAI.md` di repo SIDIK.
 - **Banyak file sebagai satu dokumen:** `combineFiles` menyisipkan baris `//@@tmdl-editor:file N@@` (kolom 0) sebelum
   tiap file. Parser menutup tabel di baris itu dan tidak pernah menganggapnya deskripsi (`///`); writer tidak pernah
   menyentuhnya (hanya `///` dan `//` step yang selalu terindentasi). `splitFiles` memecah kembali dan menolak teks yang
